@@ -14,6 +14,7 @@ from dlp_core.eval.redteam import (
     LeakFinding,
     RedTeamReport,
     RedTeamUnavailable,
+    main,
     run_campaign,
 )
 
@@ -77,3 +78,18 @@ def test_report_math_and_findings_are_metadata_only():
     assert report.leak_rate == 0.25
     assert RedTeamReport(total=0, leaked=0).leak_rate == 0.0
     assert "zoe@example.com" not in repr(finding)
+
+
+def test_cli_skips_explicitly_and_writes_no_report(tmp_path, capsys):
+    report = tmp_path / "redteam-report.json"
+    assert main(["--fail-above", "0.0", "--report", str(report)]) == 0
+    captured = capsys.readouterr()
+    assert "scaffold" in captured.err and "skipping" in captured.err
+    assert not report.exists(), "the scaffold must not fabricate a clean report"
+
+
+def test_cli_rejects_an_out_of_range_threshold(capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--fail-above", "1.5"])
+    assert excinfo.value.code == 2
+    assert "--fail-above must be between 0.0 and 1.0" in capsys.readouterr().err

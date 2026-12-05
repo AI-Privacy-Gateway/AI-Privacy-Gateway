@@ -10,8 +10,11 @@ logged; findings carry the case ID, technique, labels and a fixed detail code on
 """
 from __future__ import annotations
 
+import argparse
+import sys
 from dataclasses import dataclass
-from typing import Callable, Iterable
+from pathlib import Path
+from typing import Callable, Iterable, Optional, Sequence
 
 from .attacks import AttackCase
 
@@ -50,4 +53,34 @@ def run_campaign(cases: Iterable[AttackCase],
     raise RedTeamUnavailable("redteam")
 
 
-__all__ = ["LeakFinding", "RedTeamReport", "RedTeamUnavailable", "run_campaign"]
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """CLI used by the testing gate.
+
+    The campaign runner and corpus arrive with F7. Until then the command prints an explicit
+    skip and exits 0 — the same outcome the gate has when this file does not exist yet. It
+    deliberately writes no report: a missing artifact cannot be mistaken for a clean run, while
+    a fabricated zero-leak report could. Once F7 lands, this function runs the campaign and
+    exits non-zero when `leak_rate > --fail-above`.
+    """
+    parser = argparse.ArgumentParser(
+        prog="python -m dlp_core.eval.redteam",
+        description="Run the synthetic red-team campaign (scaffold: unavailable until F7).",
+    )
+    parser.add_argument("--fail-above", type=float, default=0.0,
+                        help="maximum acceptable leak rate, 0.0 to 1.0 (default: 0.0)")
+    parser.add_argument("--report", type=Path, default=None,
+                        help="write the JSON report here (never written by the scaffold)")
+    args = parser.parse_args(argv)
+    if not 0.0 <= args.fail_above <= 1.0:
+        parser.error("--fail-above must be between 0.0 and 1.0")
+
+    print("redteam: campaign runner is a scaffold (unavailable); skipping, no report written",
+          file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+__all__ = ["LeakFinding", "RedTeamReport", "RedTeamUnavailable", "main", "run_campaign"]
