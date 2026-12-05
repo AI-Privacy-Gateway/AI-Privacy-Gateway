@@ -1,6 +1,6 @@
 """Tier 2 / Tier 3 model bake-off. Run it on a machine where the candidate models load.
 
-    # 1. edit candidates (see candidates.example.json), then:
+    # 1. write a candidates file ({"candidates": [...]} — fields are the `Candidate` dataclass below), then:
     python -m dlp_core.eval.bakeoff --candidates eval/candidates.json --out eval/bakeoff --device cpu
     # 2. read eval/bakeoff/report.md ; re-analyse without re-running models:
     python -m dlp_core.eval.bakeoff --candidates eval/candidates.json --out eval/bakeoff --analyze-only
@@ -32,7 +32,7 @@ from typing import Any, Optional
 from ..merge import MergeEngine
 from ..segments import _split_long
 from ..span import Span
-from .metrics import _match_greedy, evaluate, report as metrics_report, wilson
+from .metrics import _match_greedy, evaluate, report as metrics_report
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_THRESHOLDS = [round(0.05 * i, 2) for i in range(2, 19)]       # 0.10 .. 0.90
