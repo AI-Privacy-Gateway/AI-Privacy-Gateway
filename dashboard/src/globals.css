@@ -1,46 +1,13 @@
 @import "tailwindcss";
-@import "tw-animate-css";
-
-@custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --color-background: var(--bg);
-  --color-foreground: var(--ink);
-  --font-sans: var(--font-inter);
-  --font-mono: var(--font-jetbrains-mono);
-  --font-serif: var(--font-fraunces);
-  --color-ring: var(--primary);
-  --color-input: var(--border);
-  --color-border: var(--border);
-  --color-destructive: var(--danger);
-  --color-accent-foreground: var(--bg);
-  --color-accent: var(--primary);
-  --color-muted-foreground: var(--body);
-  --color-muted: var(--subtle);
-  --color-secondary-foreground: var(--ink);
-  --color-secondary: var(--subtle);
-  --color-primary-foreground: var(--bg);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--ink);
-  --color-popover: var(--surface);
-  --color-card-foreground: var(--ink);
-  --color-card: var(--surface);
-
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-subtle: var(--subtle);
-  --color-ink: var(--ink);
-  --color-body: var(--body);
-  --color-muted: var(--muted);
-  --color-primary: var(--primary);
-  --color-primary-h: var(--primary-h);
-  --color-danger: var(--danger);
-
+  /* Only the radius scale is consumed as utilities (rounded-lg / -md / -xl).
+     The palette lives in :root as plain custom properties and is used directly
+     via var(--x), so no --color-* theme entries are generated. */
   --radius-sm: 8px;
   --radius-md: 10px;
   --radius-lg: 12px;
   --radius-xl: 14px;
-  --radius-pill: 50000px;
 }
 
 :root {
@@ -62,20 +29,6 @@
   --font-jetbrains-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
-.dark {
-  /* The brand stays graphite — even "dark mode" mirrors the root. */
-  --bg: #0C0D0C;
-  --surface: #16181A;
-  --subtle: #1C1E1D;
-  --border: #262827;
-  --ink: #E8E8E5;
-  --body: #A8A8A3;
-  --muted: #7A7C7A;
-  --primary: #2FD58F;
-  --primary-h: #5AE6A8;
-  --danger: #B85450;
-}
-
 @layer base {
   * {
     border-color: var(--border);
@@ -92,14 +45,6 @@
 }
 
 /* ===== Reusable utilities ===== */
-.bg-grid-faint {
-  background-image:
-    linear-gradient(to right, rgba(232, 232, 229, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(232, 232, 229, 0.03) 1px, transparent 1px);
-  background-size: 56px 56px;
-  background-position: -1px -1px;
-}
-
 .eyebrow {
   font-size: 11px;
   font-weight: 600;

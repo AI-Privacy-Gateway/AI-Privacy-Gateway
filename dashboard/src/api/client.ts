@@ -150,6 +150,7 @@ export interface TenantConfig {
   version: number;
 }
 
+/** GET /health — service name and version, used as the connectivity probe. */
 export interface HealthStatus {
   status: string;
   service: string;
@@ -159,7 +160,7 @@ export interface HealthStatus {
 // ===== Endpoints =====
 
 export const api = {
-  /** Health check — used to confirm the cloud backend is reachable. */
+  /** Health check — used by the Topbar and Settings to confirm the backend is reachable. */
   health: () => request<HealthStatus>("/health"),
 
   // ----- Policies -----
@@ -167,10 +168,6 @@ export const api = {
   /** List all policies for the org (default org_id=1). */
   listPolicies: (orgId = 1) =>
     request<Policy[]>(`/api/policies?org_id=${orgId}`),
-
-  /** Get the policy for a specific entity type. */
-  getPolicy: (entityType: string, orgId = 1) =>
-    request<Policy>(`/api/policies/${entityType}?org_id=${orgId}`),
 
   /** Create a new policy. */
   createPolicy: (body: PolicyCreate) =>
@@ -190,11 +187,9 @@ export const api = {
   deletePolicy: (id: number) =>
     request<void>(`/api/policies/${id}`, { method: "DELETE" }),
 
-  /** Export all policies as JSON (for the local backend pull). */
+  /** Export all policies as JSON (Settings shows the snapshot the local backend pulls). */
   exportPolicies: (orgId = 1) =>
     request<Record<string, string>>(`/api/policies/export?org_id=${orgId}`),
-
-  /** Apply exported policies directly to the running local-backend gateway. */
 
   // ----- Audit -----
 
@@ -231,13 +226,6 @@ export const api = {
   getTenantConfig: () => request<TenantConfig>("/api/tenant-config"),
   putTenantConfig: (body: Omit<TenantConfig, "version">) =>
     request<TenantConfig>("/api/tenant-config", { method: "PUT", body: JSON.stringify(body) }),
-
-  /** Submit a new audit event (used by the local backend, not the dashboard). */
-  submitAudit: (body: Omit<AuditEvent, "id" | "timestamp">) =>
-    request<AuditEvent>("/api/audit", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
 
   /** Delete an audit event (GDPR right to erasure). */
   deleteAudit: (id: number) =>
