@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "name": "tier2",
+      "repo": "Hager290/gliner2_FT",
+      "revision": "9192d53817c5527fdef269e35e761d8273b1ea4d",
+      "dest": "local-backend/models/gliner2-pii",
+      "license": "apache-2.0",
+      "used_by": "DLP_TIER2_MODEL"
+    }
+  ]
+}

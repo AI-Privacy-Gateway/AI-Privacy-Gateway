@@ -24,6 +24,7 @@ sentence-transformers>=3.0
 pytest>=8.0
 httpx>=0.27
 keyring>=25  # OS credential store for the vault keys; optional, falls back to a 0600 file
+huggingface_hub>=0.26  # scripts/fetch_model.py; the only place models are downloaded
 
 sqlalchemy>=2.1.2
 alembic>=1.13

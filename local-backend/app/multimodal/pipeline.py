@@ -29,6 +29,7 @@ from app.fsutil import unlink_quiet
 from app.multimodal import ooxml
 from app.multimodal.file_type_detector import detect_file_type
 from app.multimodal.handlers import get_handler, zip_raw_scan
+from app.multimodal.ocr import ocr_enabled
 
 # ── Timing diagnostics (metadata only, never document contents or PII) ──
 _LOG = logging.getLogger("doppel.timing")
@@ -75,14 +76,19 @@ class MultimodalPipeline:
         if ftype == "unknown":
             return self._fail(ftype, "unknown_file_type")
         policy = _image_policy()
-        if ftype == "image":
+        if ftype == "image" and not ocr_enabled():
+            # DLP_OCR_ENABLED is off (the default): keep the pre-F3 behaviour exactly. The image
+            # is never sent unless the org explicitly chose `warn`, and even then it is marked
+            # `image_not_inspected`.
             if policy == "warn":
-                # Explicit org choice: the image goes out UNCHANGED (no OCR here), with a visible warning.
                 shutil.copyfile(src, out)
                 return {"success": True, "input_type": ftype, "output_path": str(out), "replacements_made": 0,
                         "leaks": [], "blockers": [], "warnings": ["image_not_inspected"], "degraded": False,
                         "uncovered_labels": [], "error": None}
             return self._fail(ftype, "image_files_need_ocr_not_supported", blockers=["image_file"])
+        # With OCR enabled the image falls through to the registered handler. The F3 scaffold
+        # handler raises OcrUnavailable; the generic parse-error mapping below turns that into a
+        # fail-closed result instead of copying the image.
 
         # The type comes from the content, but the libraries insist on the right extension: if the
         # name lies (an xlsx called report.docx), work on a correctly named copy.
