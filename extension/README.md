@@ -7,8 +7,11 @@ ChatGPT and Gemini, by rewriting network requests with the local backend's outpu
 
 The service worker attaches `chrome.debugger` to ChatGPT/Gemini tabs and uses the Chrome
 DevTools Protocol `Fetch` domain to pause matching requests *below* page scripts, workers and
-CSP. There are no content scripts and no DOM injection; the page never sees real PII flow
-through code it controls.
+CSP. That interception path needs no content scripts, so the page's own code never sees real PII
+flow through it. Two small content scripts sit alongside it for the two things the network layer
+cannot do — swap a file *before* the page reads it (`src/content/file-interceptor.js`) and
+restore real values in replies (`src/content/demask.js`, off by default). Both are described
+below.
 
 For each paused request the worker classifies it, reads the full body, sends the sensitive
 parts to the local backend (`http://127.0.0.1:8765`), and continues the request with the
@@ -35,7 +38,8 @@ file in a batch can't be masked, none is attached and a red notice explains why.
 
 The network layer still checks the upload: a request whose body matches a file the extension
 just masked (by SHA-256, single use) is passed through; anything else is masked or blocked as
-below. Gemini uses the network path only (no content script yet).
+below. Gemini has no file-swapping content script — `file-interceptor.js` matches ChatGPT only,
+so Gemini file uploads go over the network path; its only content script is `demask.js`.
 
 ## Replies: real values shown in the page (optional, off by default)
 
@@ -91,6 +95,25 @@ npm run lint
 - Replies are restored in the page only (not on the wire); `[REDACTED:TYPE]` values that are not stored stay redacted.
 - Images and scanned PDFs are blocked (no OCR).
 - ChatGPT/Gemini change request formats without notice; re-verify on real traffic after updates.
+
+## Timing logs
+
+File masking prints stage timings tagged `[Doppel Timing]`: elapsed milliseconds and sizes or
+counts only — never file names, contents, tokens, or vault mappings. Filter on `Doppel Timing`
+in the page console for `content.*` stages and in the service worker's console for
+`background.*`.
+
+| Stage | What it covers |
+|-------|----------------|
+| `content.file_array_buffer`, `content.bytes_to_base64`, `content.base64_to_bytes`, `content.construct_file` | page-side work on one file |
+| `content.send_message_round_trip` | end-to-end wait on the service worker (which includes the backend call) |
+| `content.file_total`, `content.mask_all_total` | one file, then the whole batch |
+| `background.get_token` | install-token lookup |
+| `background.process_file_http_round_trip` | `/api/process_file` from request to response headers — transfer plus backend, so it does not separate Tier 1 from Tier 2 |
+| `background.process_file_response_body_read` | reading the response body |
+
+If `background.process_file_http_round_trip` dominates, the time is on the backend side; add
+stage timers there rather than guessing from the extension.
 
 ## Layout
 
