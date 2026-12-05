@@ -388,7 +388,7 @@ frozen hold-out hash, the API, security (token, origin, pinned extension ID), mu
 
 ## Deployment
 
-For a fleet, `installer/` has one installer per OS (service that starts at login and restarts on failure, listening on `127.0.0.1` only). The Tier 2 model is downloaded once at a **pinned commit** by `scripts/fetch_model.py` and loaded from disk, so it cannot change underneath a deployment. The extension is force-installed by Chrome policy, which can also lock protection on (`protectionLocked`). The extension ID is pinned (`efcejekkbkbbknfpjgbpkojgnoomggbi`); keep `doppel-extension.pem` secret, because whoever holds it can publish an update Chrome will accept as Doppel.
+The Tier 2 model is downloaded once at a **pinned commit** by `scripts/fetch_model.py` and loaded from disk, so it cannot change underneath a deployment. The extension is force-installed by Chrome policy, which can also lock protection on (`protectionLocked`). The extension ID is pinned (`efcejekkbkbbknfpjgbpkojgnoomggbi`); keep `doppel-extension.pem` secret, because whoever holds it can publish an update Chrome will accept as Doppel.
 
 ---
 
@@ -455,11 +455,8 @@ AI_Privacy_Gateway/
 │   └── src/popup/               # Popup UI (stats, attach status)
 ├── cloud-backend/               # Cloud control plane: policies, audit, tenant config, devices (Alembic, PostgreSQL-ready)
 ├── dashboard/                   # Admin dashboard: activity, policies + history, devices, detection settings, admin log
-├── installer/                   # Windows / macOS / Linux service installers for the local backend
 ├── scripts/                     # fetch_model.py (pinned Tier 2 model), dev setup, run_all_tests.sh
-├── eval/                        # Evaluation sets, fine-tuning kit, research archive
-├── website/                     # Next.js marketing site
-└── infra/                       # VPS deployment unit files
+└── website/                     # Next.js marketing site
 ```
 
 ---

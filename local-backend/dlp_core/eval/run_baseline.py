@@ -17,7 +17,7 @@ What is new in v2
   * --t2-model PATH                      score a fine-tuned model instead of the default one
   * labels the model predicted that have no gold at all are listed as pure false alarms
 
-    python -m dlp_core.eval.run_baseline --set dlp_core/eval/holdout_v1.jsonl --set eval/semantic_test_v2.jsonl \
+    python -m dlp_core.eval.run_baseline --set eval/holdout_v1.jsonl \
         --t2-add organization phone_number --dump eval/reports/base_v2
 """
 from __future__ import annotations

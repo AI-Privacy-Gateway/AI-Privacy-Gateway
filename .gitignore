@@ -37,7 +37,6 @@ local-backend/**/debug_logs/
 # The frozen hold-out's generator and its .sha256 are committed; the .jsonl they produce is not,
 # because its synthetic fake secrets trip GitHub push protection. Regenerate with
 # `python -m dlp_core.eval.make_holdout` — dlp_core/test_holdout_frozen.py proves it is unchanged.
-eval/reports/*
 local-backend/eval/
 
 # --- OS / editor ---
