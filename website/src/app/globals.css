@@ -1,8 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
-
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--ink);
@@ -46,21 +44,6 @@
   --sky: #7dd3fc;
   --amber: #e5b567;
   --danger: #e0605b;
-  --background: #0a0b0a;
-  --foreground: #ecece8;
-  --card: #121413;
-  --card-foreground: #ecece8;
-  --popover: #121413;
-  --popover-foreground: #ecece8;
-  --primary-foreground: #0a0b0a;
-  --secondary: #181b19;
-  --secondary-foreground: #ecece8;
-  --muted-foreground: #7b7f7b;
-  --accent: #2fd58f;
-  --accent-foreground: #0a0b0a;
-  --destructive: #e0605b;
-  --input: #232625;
-  --ring: #2fd58f;
 }
 
 @layer base {
