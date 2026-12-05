@@ -247,11 +247,44 @@ def test_new_pattern_validator_combo_is_one_object():
 
 # ---- robustness ---------------------------------------------------------
 def test_scan_is_linear_on_adversarial_input():
+    """A 10x input must cost ~10x the time, not ~100x.
+
+    Asserts the *ratio* rather than an absolute budget: this suite runs on shared
+    machines, and a wall-clock limit measured how loaded the box was, not how the
+    engine scales. A quadratic regression shows up as a ~100x ratio either way.
+    """
     import time
-    t0 = time.perf_counter()
-    for t in ["1 " * 20000, "a" * 100000, "4242 " * 5000, "-" * 50000, "@" * 20000, "password=" * 3000]:
-        ENGINE.scan(t)
-    assert time.perf_counter() - t0 < 8
+
+    def best_of(fn, runs=3):
+        # best-of absorbs a scheduler hiccup hitting one of the runs
+        return min(_time(fn) for _ in range(runs))
+
+    def _time(fn):
+        t0 = time.perf_counter()
+        fn()
+        return time.perf_counter() - t0
+
+    adversarial = ["1 " * 20000, "a" * 100000, "4242 " * 5000,
+                   "-" * 50000, "@" * 20000, "password=" * 3000]
+
+    def scan_all():
+        for t in adversarial:
+            ENGINE.scan(t)
+
+    small = "password=" * 300
+    large = "password=" * 3000  # exactly 10x
+    assert len(large) == 10 * len(small)
+
+    # best-of only where the measurement is short enough for a scheduler hiccup to
+    # dominate it; scan_all runs for over a second, so one run is already stable.
+    ratio = best_of(lambda: ENGINE.scan(large)) / best_of(lambda: ENGINE.scan(small))
+    assert ratio < 40, f"scan scaled {ratio:.0f}x for a 10x input (linear is ~10x, quadratic ~100x)"
+
+    # Backstop: all six adversarial shapes must still complete in bounded time.
+    # Deliberately generous (30s vs ~1.2s idle) because this asserts "not stalled",
+    # not "fast" — a shared CI box can slow everything by 7x without any code change.
+    # Unbounded growth in input size is what max_text_len guards, not this test.
+    assert _time(scan_all) < 30, "scan stalled on adversarial input"
 
 
 def test_max_len_and_empty():
