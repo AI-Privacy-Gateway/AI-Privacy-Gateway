@@ -1,0 +1,17 @@
+# The Dockerfile ends with `COPY . .`, so everything not listed here lands in the image.
+
+# Local environment and caches — 100+ MB of virtualenv, never needed at runtime.
+.venv/
+**/__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Local databases: the image must boot empty. A dev `.db` copied in would carry that
+# machine's seeded org and its hashed admin/enrollment keys into production.
+*.db
+*.sqlite3
+*.db-journal
+*.sqlite3-journal
+
+# Development-only files.
+requirements-dev.txt
