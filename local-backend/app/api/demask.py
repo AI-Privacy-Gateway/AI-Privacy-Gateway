@@ -11,18 +11,17 @@ real PII. So every call:
 """
 from __future__ import annotations
 
-import re
-import time
 from collections import defaultdict, deque
 
 from app import cloud_sync
-from fastapi import APIRouter, HTTPException, Request, Header
+from fastapi import APIRouter, Request, Header
 from pydantic import BaseModel, field_validator
 
 from app.pipeline.engine import _demasker
-from app.security.origin_check import check_origin
-from app.security.auth import verify_token
+from app.api.ratelimit import per_conversation_limit
+from app.security.deps import require_local_token
 from dlp_core.audit import build_demask_audit_record, emit_demask_audit
+from dlp_core.vault import CONVERSATION_ID_ERROR, is_valid_conversation_id
 
 router = APIRouter()
 
@@ -32,13 +31,6 @@ router = APIRouter()
 _DEMASK_MAX_CALLS = 100
 _DEMASK_WINDOW_S = 600   # 10 minutes
 _DEMASK_CALLS: dict[str, deque[float]] = defaultdict(deque)
-_DEMASK_LOCK_TICKS: dict[str, float] = {}
-
-# Conversation IDs are used as vault keys. Accept only safe characters to prevent
-# path traversal in any future persistent vault backing, and to keep log lines
-# parseable (no whitespace, no quotes).
-_CONV_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
-
 
 class DemaskRequest(BaseModel):
     text: str
@@ -47,8 +39,8 @@ class DemaskRequest(BaseModel):
     @field_validator("conversation_id")
     @classmethod
     def _validate_conv_id(cls, v: str) -> str:
-        if not v or not _CONV_ID_RE.match(v):
-            raise ValueError("conversation_id must match [A-Za-z0-9_.:-]{1,64}")
+        if not is_valid_conversation_id(v):
+            raise ValueError(CONVERSATION_ID_ERROR)
         return v
 
 
@@ -58,19 +50,12 @@ class DemaskResponse(BaseModel):
 
 
 def _check_rate_limit(conversation_id: str) -> None:
-    """Per-conversation sliding window. Raises 429 if exceeded."""
-    now = time.monotonic()
-    window = _DEMASK_CALLS[conversation_id]
-    # Drop entries outside the window
-    while window and window[0] < now - _DEMASK_WINDOW_S:
-        window.popleft()
-    if len(window) >= _DEMASK_MAX_CALLS:
-        raise HTTPException(
-            status_code=429,
-            detail=f"Demask rate limit exceeded for conversation '{conversation_id}': "
-                   f"max {_DEMASK_MAX_CALLS} calls per {_DEMASK_WINDOW_S}s",
-        )
-    window.append(now)
+    """Per-conversation sliding window (shared with /mapping). Raises 429 if exceeded."""
+    per_conversation_limit(
+        _DEMASK_CALLS, conversation_id, max_calls=_DEMASK_MAX_CALLS, window_s=_DEMASK_WINDOW_S,
+        detail=f"Demask rate limit exceeded for conversation '{conversation_id}': "
+               f"max {_DEMASK_MAX_CALLS} calls per {_DEMASK_WINDOW_S}s",
+    )
 
 
 @router.post("/demask", response_model=DemaskResponse)
@@ -79,11 +64,7 @@ def demask_pii(
     body: DemaskRequest,
     authorization: str | None = Header(None),
 ):
-    check_origin(request)
-
-    token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
-    if not verify_token(token):
-        raise HTTPException(status_code=401, detail="Invalid or missing token")
+    require_local_token(request, authorization)
 
     _check_rate_limit(body.conversation_id)
 

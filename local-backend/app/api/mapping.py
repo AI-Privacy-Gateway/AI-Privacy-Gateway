@@ -14,26 +14,25 @@ The client sends the vault `version` it already holds; when nothing changed the 
 """
 from __future__ import annotations
 
-import re
-import time
+import logging
 from collections import defaultdict, deque
 from typing import Optional
 
 from app import cloud_sync
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, Request
 from pydantic import BaseModel, field_validator
 
 from app.pipeline.engine import _vault
-from app.security.auth import verify_token
-from app.security.origin_check import check_origin
+from app.api.ratelimit import per_conversation_limit
+from app.security.deps import require_local_token
 from dlp_core.audit import build_demask_audit_record, emit_demask_audit
+from dlp_core.vault import CONVERSATION_ID_ERROR, is_valid_conversation_id
 
 router = APIRouter()
 
 _MAX_CALLS = 600          # version checks are cheap; this only stops a runaway client
 _WINDOW_S = 600
 _CALLS: dict[str, deque[float]] = defaultdict(deque)
-_CONV_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
 class MappingRequest(BaseModel):
@@ -43,8 +42,8 @@ class MappingRequest(BaseModel):
     @field_validator("conversation_id")
     @classmethod
     def _valid(cls, v: str) -> str:
-        if not _CONV_ID_RE.match(v):
-            raise ValueError("conversation_id must match [A-Za-z0-9_.:-]{1,64}")
+        if not is_valid_conversation_id(v):
+            raise ValueError(CONVERSATION_ID_ERROR)
         return v
 
 
@@ -60,33 +59,24 @@ class MappingResponse(BaseModel):
 
 
 def _rate_limit(conv: str) -> None:
-    now = time.monotonic()
-    w = _CALLS[conv]
-    while w and w[0] < now - _WINDOW_S:
-        w.popleft()
-    if len(w) >= _MAX_CALLS:
-        raise HTTPException(status_code=429, detail="Mapping rate limit exceeded for this conversation")
-    w.append(now)
+    """Per-conversation sliding window (shared with /demask). Raises 429 if exceeded."""
+    per_conversation_limit(_CALLS, conv, max_calls=_MAX_CALLS, window_s=_WINDOW_S,
+                           detail="Mapping rate limit exceeded for this conversation")
 
 
 @router.post("/mapping", response_model=MappingResponse)
 def get_mapping(request: Request, body: MappingRequest, authorization: str | None = Header(None)):
-    check_origin(request)
-    token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
-    if not verify_token(token):
-        raise HTTPException(status_code=401, detail="Invalid or missing token")
+    require_local_token(request, authorization)
     _rate_limit(body.conversation_id)
 
     version = _vault.version(body.conversation_id)
     if body.since_version is not None and body.since_version == version:
-        import logging
         logging.getLogger("privacy_gateway.mapping").info(
             f"MAPPING conv={body.conversation_id} since={body.since_version} version={version} → unchanged (short-circuit)"
         )
         return MappingResponse(version=version, changed=False)
 
     entries = [MappingEntry(fake=f, real=r) for f, r in _vault.items(body.conversation_id)]
-    import logging
     logging.getLogger("privacy_gateway.mapping").info(
         f"MAPPING conv={body.conversation_id} since={body.since_version} version={version} → {len(entries)} entries"
         + (f', firstFake="{entries[0].fake[:40]}"' if entries else " (EMPTY VAULT)")

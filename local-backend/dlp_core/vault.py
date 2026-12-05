@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -30,6 +31,19 @@ from typing import Callable, Iterator, Optional, Protocol
 from contextlib import contextmanager
 
 from . import keystore
+
+# ── conversation_id is the VAULT KEY ──────────────────────────────────────────
+# One charset, defined once, used by every request model and by the cloud sync path: a value
+# masked under one id must always be demaskable under the same id, nothing that reaches a log
+# line or a storage path may carry whitespace/quotes/separator tricks, and the key must fit the
+# column. Define it here rather than next to each caller so the four copies cannot drift.
+CONVERSATION_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+CONVERSATION_ID_ERROR = "conversation_id must match [A-Za-z0-9_.:-]{1,64}"
+
+
+def is_valid_conversation_id(value: Optional[str]) -> bool:
+    """True if `value` is a usable vault key (non-empty and within the charset/length)."""
+    return bool(value) and CONVERSATION_ID_RE.match(value) is not None
 
 
 class VaultCollisionError(Exception):

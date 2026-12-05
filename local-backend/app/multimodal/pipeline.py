@@ -14,7 +14,6 @@ Fail-closed rules (success=False, no output file left behind):
 from __future__ import annotations
 
 import logging
-import os
 import re
 import shutil
 import tempfile
@@ -26,6 +25,7 @@ from dlp_core.detection import DetectionResult
 from dlp_core.masker import OffsetMasker
 from dlp_core.segments import DetectionBlocked, SegmentMasker
 
+from app.fsutil import unlink_quiet
 from app.multimodal import ooxml
 from app.multimodal.file_type_detector import detect_file_type
 from app.multimodal.handlers import get_handler, zip_raw_scan
@@ -134,10 +134,10 @@ class MultimodalPipeline:
             post = handler.write(str(src), extraction, result, str(out))
             _log_timing("file.write", _t0, file_type=ftype)
         except Exception as exc:  # noqa: BLE001
-            self._remove(out)
+            unlink_quiet(out)
             return self._fail(ftype, f"write_failed:{type(exc).__name__}", warnings=extraction.warnings)
         if post:
-            self._remove(out)
+            unlink_quiet(out)
             return self._fail(ftype, "blocked", blockers=post, warnings=extraction.warnings)
         if ftype in ("word", "excel"):
             try:
@@ -145,7 +145,7 @@ class MultimodalPipeline:
                 scrubbed = ooxml.scrub(str(out))
                 _log_timing("file.ooxml_scrub", _t0, file_type=ftype, scrubbed=scrubbed)
             except Exception as exc:  # noqa: BLE001 - an unscrubbed package must not be sent
-                self._remove(out)
+                unlink_quiet(out)
                 return self._fail(ftype, f"scrub_failed:{type(exc).__name__}", warnings=extraction.warnings)
             if scrubbed:
                 extraction.warnings.append("metadata_scrubbed")
@@ -154,7 +154,7 @@ class MultimodalPipeline:
         leaks = self._verify(handler, str(out), ftype)
         _log_timing("file.verify", _t0, file_type=ftype, leak_count=len(leaks))
         if leaks:
-            self._remove(out)
+            unlink_quiet(out)
         return {
             "success": not leaks, "input_type": ftype, "output_path": str(out) if not leaks else None,
             "replacements_made": result.spans_masked, "leaks": leaks, "blockers": [],
@@ -172,13 +172,6 @@ class MultimodalPipeline:
             return leaks
         except Exception as exc:  # noqa: BLE001
             return [{"type": "VERIFY_ERROR", "reason": f"could not re-read masked file ({type(exc).__name__})"}]
-
-    @staticmethod
-    def _remove(p: Path) -> None:
-        try:
-            os.unlink(p)
-        except OSError:
-            pass
 
     @staticmethod
     def _fail(ftype: str, error: str, *, blockers=None, warnings=None, degraded=False, uncovered=()) -> dict:

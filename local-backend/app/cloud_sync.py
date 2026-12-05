@@ -37,12 +37,13 @@ import os
 import re
 import socket
 import threading
-import time
 from collections import deque
 from typing import Optional
 
 import urllib.request
 import urllib.error
+
+from dlp_core.vault import is_valid_conversation_id
 
 logger = logging.getLogger("privacy_gateway.cloud_sync")
 
@@ -119,13 +120,12 @@ class _CloudAuditBuffer:
 _audit_buffer = _CloudAuditBuffer()
 
 
-_CONV_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 _LABEL_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 
 
 def _safe_conversation_id(value: Optional[str]) -> Optional[str]:
     """The cloud schema only accepts this charset/length; anything else is dropped (not sent)."""
-    return value if value and _CONV_RE.match(value) else None
+    return value if is_valid_conversation_id(value) else None
 
 
 def _safe_label(value: Optional[str]) -> str:

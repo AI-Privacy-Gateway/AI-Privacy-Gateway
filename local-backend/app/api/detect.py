@@ -8,8 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, Header
 from pydantic import BaseModel
 
 from app.pipeline import engine
-from app.security.origin_check import check_origin
-from app.security.auth import verify_token
+from app.security.deps import require_local_token
 
 router = APIRouter()
 
@@ -35,11 +34,7 @@ def detect_pii(
     body: DetectRequest,
     authorization: str | None = Header(None),
 ):
-    check_origin(request)
-
-    token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
-    if not verify_token(token):
-        raise HTTPException(status_code=401, detail="Invalid or missing token")
+    require_local_token(request, authorization)
 
     if len(body.text) > engine.MAX_TEXT_CHARS:
         raise HTTPException(status_code=413, detail=f"Text longer than {engine.MAX_TEXT_CHARS} characters")

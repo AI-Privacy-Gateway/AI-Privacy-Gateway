@@ -17,22 +17,14 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from app import cloud_sync
+from app.fsutil import unlink_quiet
 from app.multimodal.pipeline import MultimodalPipeline
 from app.pipeline.engine import FILE_STRICT_DEFAULT
-from app.security.auth import verify_token
-from app.security.origin_check import check_origin
+from app.security.deps import require_local_token
 
 router = APIRouter()
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
-
-
-def _cleanup(*paths: str) -> None:
-    for p in paths:
-        try:
-            os.unlink(p)
-        except OSError:
-            pass
 
 
 @router.post("/process_file")
@@ -42,10 +34,7 @@ async def process_file(
     conversation_id: str = Form("default"),
     authorization: str | None = Header(None),
 ):
-    check_origin(request)
-    token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
-    if not verify_token(token):
-        raise HTTPException(status_code=401, detail="Invalid or missing token")
+    require_local_token(request, authorization)
 
     suffix = os.path.splitext(file.filename or "")[1][:10]
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
@@ -54,7 +43,7 @@ async def process_file(
             size += len(chunk)
             if size > MAX_UPLOAD_BYTES:
                 tmp.close()
-                _cleanup(tmp.name)
+                unlink_quiet(tmp.name)
                 raise HTTPException(status_code=413, detail="File too large")
             tmp.write(chunk)
         tmp_path = tmp.name
@@ -66,16 +55,16 @@ async def process_file(
     except Exception:
         cloud_sync.record_event("fail_closed", entity_types={"PROCESSING_ERROR": 1}, entity_count=1,
                                 latency_ms=(time.perf_counter() - t0) * 1e3, conversation_id=conversation_id)
-        _cleanup(tmp_path, out_path)
+        unlink_quiet(tmp_path, out_path)
         raise HTTPException(status_code=500, detail="Processing failed")
-    _cleanup(tmp_path)
+    unlink_quiet(tmp_path)
 
     elapsed_ms = (time.perf_counter() - t0) * 1e3
     if not result["success"]:
         reason = re.sub(r"[^A-Z0-9_]", "_", str(result["error"] or "UNKNOWN").split(":")[0].upper())[:40]
         cloud_sync.record_event("fail_closed", entity_types={reason: 1}, entity_count=1,
                                 latency_ms=elapsed_ms, conversation_id=conversation_id)
-        _cleanup(out_path)
+        unlink_quiet(out_path)
         detail = {"error": result["error"], "blockers": result["blockers"], "warnings": result["warnings"],
                   "leak_types": sorted({l.get("type", "") for l in result["leaks"]})}
         raise HTTPException(status_code=422 if (result["blockers"] or result["leaks"]) else 400, detail=detail)
@@ -88,4 +77,4 @@ async def process_file(
                "X-DLP-Replacements": str(result["replacements_made"])}
     return FileResponse(path=out_path, filename=f"masked_{file.filename}", headers=headers,
                         media_type=file.content_type or "application/octet-stream",
-                        background=BackgroundTask(_cleanup, out_path))
+                        background=BackgroundTask(unlink_quiet, out_path))
