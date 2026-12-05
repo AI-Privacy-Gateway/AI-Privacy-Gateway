@@ -45,6 +45,7 @@ class MaskRequest(BaseModel):
 
 class MaskResponse(BaseModel):
     masked_text: str
+    suggested_rewrite: str | None = None   # populated only when DLP_REWRITE_ENABLED is on
     entities_found: int
     entity_types: list[str]
     leaks: list[dict]
@@ -82,6 +83,7 @@ def mask_pii(request: Request, body: MaskRequest, authorization: str | None = He
 
     return MaskResponse(
         masked_text=outcome.masked_text,
+        suggested_rewrite=outcome.suggested_rewrite,
         entities_found=len(outcome.spans),
         entity_types=sorted({s.label for s in outcome.spans}),
         leaks=list(outcome.leaks),

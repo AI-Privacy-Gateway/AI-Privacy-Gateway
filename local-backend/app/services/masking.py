@@ -37,6 +37,8 @@ class MaskOutcome:
     `spans` is the raw detector output (used for `entities_found`/`entity_types`), while
     `merged_spans` is the disjoint set actually handed to the masker. `leaks` comes from the
     independent residual scanner and is safe to return: it contains type/reason metadata only.
+    `suggested_rewrite` is always None until the rewrite feature lands behind
+    DLP_REWRITE_ENABLED (default off); the field exists so clients can rely on the schema.
     """
     masked_text: str
     spans: tuple[Span, ...]
@@ -49,6 +51,7 @@ class MaskOutcome:
     uncovered_labels: tuple[str, ...]
     degraded_reasons: tuple[str, ...]
     strict: bool
+    suggested_rewrite: Optional[str] = None
 
 
 def mask_text(text: str, conversation_id: str, strict: Optional[bool] = None) -> MaskOutcome:

@@ -9,6 +9,7 @@ These tests focus on the contract:
 """
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
@@ -61,6 +62,40 @@ def test_record_event_sanitises_and_never_raises():
     cloud_sync.record_event("mask", entity_types={"X": "not-a-number"})    # junk: swallowed
     ev = cloud_sync._audit_buffer.drain()
     assert len(ev) == 1 and ev[0]["entity_types"] == {"UNKNOWN": 1} and ev[0]["conversation_id"] is None
+
+
+def test_audit_egress_payload_is_allowlisted_and_cannot_smuggle_content(monkeypatch):
+    """Even if the buffer is filled directly (bypassing record_event), only the cloud schema
+    fields may leave the device. Invalid labels are dropped instead of being retried forever."""
+    cloud_sync._audit_buffer.drain()
+    cloud_sync._audit_buffer.append({
+        "event_type": "mask",
+        "entity_types": {"EMAIL": 1, "text": "my SSN is 123"},
+        "entity_count": 1,
+        "conversation_id": "conv_ok",
+        "latency_ms": 10,
+        "text": "my SSN is 123",
+        "prompt": "secret prompt",
+        "masked_text": "secret masked",
+    })
+    monkeypatch.setattr(cloud_sync, "_have_credentials", lambda: True)
+    monkeypatch.setattr(cloud_sync, "_auth", lambda: {"X-Endpoint-Token": "t"})
+    sent: list[dict] = []
+    monkeypatch.setattr(cloud_sync, "_post_json",
+                        lambda url, hdr, body, timeout=5: sent.append(body) or {})
+
+    cloud_sync._flush_audit()
+
+    assert sent == [{
+        "event_type": "mask",
+        "entity_types": {"EMAIL": 1},
+        "entity_count": 1,
+        "conversation_id": "conv_ok",
+        "latency_ms": 10,
+    }]
+    assert set(sent[0]) == cloud_sync.AUDIT_EVENT_FIELDS
+    dumped = json.dumps(sent)
+    assert "SSN" not in dumped and "secret" not in dumped
 
 
 def test_aggregate_sums_counts_averages_latency_and_keeps_every_fail_closed():

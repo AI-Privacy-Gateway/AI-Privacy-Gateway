@@ -1,7 +1,7 @@
 """Canonical default policies catalog for the Cloud Control Plane.
 
-Single source of truth matching local-backend/dlp_core/policy.py ROUTING_TABLE.
-Contains all 40 canonical configurable entities and their default actions.
+Mirrors packages/dlp_core/policy.py ROUTING_TABLE (the contract test enforces an exact match).
+Contains every canonical configurable entity and its default action.
 
 Rules:
 - Aliases (SSN, SECRET, ACCESS_TOKEN, CARD_NUMBER) are excluded (handled by normalization).
@@ -43,6 +43,7 @@ CANONICAL_DEFAULT_POLICIES: dict[str, str] = {
     "SENSITIVE_DATE": "redact",
     "DATE": "redact",
     "DENY_TERM": "redact",
+    "BUSINESS_SECRET": "redact",
 
     # Credentials & Secrets -> redact
     "API_KEY": "redact",

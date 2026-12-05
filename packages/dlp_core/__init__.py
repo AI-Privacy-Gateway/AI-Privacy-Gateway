@@ -4,6 +4,7 @@ from .policy import (
     Action, Policy, DEFAULT_ACTIONS, PolicyAction,
     StoragePolicy, RiskLevel, EntityCategory, ProcessingStrategy,
     RoutingEntry, PolicyEntry, RoutingDecision, ROUTING_TABLE, ALIASES,
+    IMMUTABLE_CRITICAL_SECRETS,
     normalize_label, normalize_type, is_publicly_routable_ip,
     route_label, route_entity, route_entities, get_routing_entry, get_policy, should_block,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "Span", "Evidence", "Action", "Policy", "DEFAULT_ACTIONS", "PolicyAction",
     "StoragePolicy", "RiskLevel", "EntityCategory", "ProcessingStrategy",
     "RoutingEntry", "PolicyEntry", "RoutingDecision", "ROUTING_TABLE", "ALIASES",
+    "IMMUTABLE_CRITICAL_SECRETS",
     "normalize_label", "normalize_type", "is_publicly_routable_ip",
     "route_label", "route_entity", "route_entities", "get_routing_entry", "get_policy", "should_block",
     "MergeEngine", "MergedSpan",

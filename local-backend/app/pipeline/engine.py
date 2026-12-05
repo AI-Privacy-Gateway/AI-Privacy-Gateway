@@ -14,6 +14,7 @@ vault, and the Demasker. Everything that can be tuned is an environment variable
     DLP_TIER2_ENABLED     default true   false = run Tier 1 only (reported as degraded/uncovered)
     DLP_WARM_TIER2        default true   load the model at startup in a background thread
     DLP_STRICT            default false  true = safe_to_send is False whenever coverage is incomplete
+    DLP_REWRITE_ENABLED   default false  true = populate MaskResponse.suggested_rewrite (feature F2)
     DLP_MAX_TEXT_CHARS    default 200000 /mask and /detect reject longer text (files are batched instead)
 
 Tier 2 model (env var):
@@ -62,6 +63,7 @@ IMAGE_POLICY = os.environ.get("DLP_IMAGE_POLICY", "default").strip().lower()
 if IMAGE_POLICY not in IMAGE_POLICIES:
     raise RuntimeError(f"DLP_IMAGE_POLICY must be one of {IMAGE_POLICIES}")
 STRICT_DEFAULT = _env_bool("DLP_STRICT", False)
+REWRITE_ENABLED = _env_bool("DLP_REWRITE_ENABLED", False)
 WARM_TIER2 = _env_bool("DLP_WARM_TIER2", True)
 MAX_TEXT_CHARS = int(_env_float("DLP_MAX_TEXT_CHARS", 200_000))
 
