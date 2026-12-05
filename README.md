@@ -115,8 +115,10 @@ User types prompt / uploads file in ChatGPT
 ### Prerequisites
 
 - Python 3.12+
-- [uv](https://docs.astral.sh/uv/) (Python package manager)
+- Node.js 18+ (dashboard, website, extension)
 - Chrome 116+ (for `chrome.debugger` support)
+
+`scripts/setup_dev_env.sh` creates every virtualenv and installs every dependency in one step.
 
 ### 1. Set up the Local Backend
 
@@ -124,10 +126,11 @@ User types prompt / uploads file in ChatGPT
 cd local-backend
 
 # Install dependencies (includes gliner2, torch, transformers for Tier 2)
-uv sync --extra dev
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 
 # Start the backend
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8765 --reload
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765 --reload
 ```
 
 Verify:
@@ -225,7 +228,7 @@ Catches **structured PII** with regex patterns + mathematical validators. Runs f
 
 ### Tier 2 — Semantic (`dlp_core/tier2/`)
 
-Uses **GLiNER2-PII**: installs pin our fine-tune `Hager290/gliner2_FT` (from `fastino/gliner2-privacy-filter-PII-multi`, 205M params; see `docs/deployment.md`) for context-dependent PII that Tier 1 can't catch. **Non-critical** — failure degrades (names not detected, request continues with warning).
+Uses **GLiNER2-PII**: installs pin our fine-tune `Hager290/gliner2_FT` (from `fastino/gliner2-privacy-filter-PII-multi`, 205M params) for context-dependent PII that Tier 1 can't catch. **Non-critical** — failure degrades (names not detected, request continues with warning).
 
 **17 semantic labels:** person, full_name, address, city, country, username, password, organization, date_of_birth, government_id, passport_number, drivers_license_number, sensitive_date, etc.
 
@@ -363,39 +366,29 @@ All configuration is via environment variables:
 
 The full table, with the vault, cloud-sync and threshold settings, is in [`local-backend/README.md`](local-backend/README.md).
 
-----------|---------|-------------|
-| `DLP_TIER1_TIMEOUT_S` | 2.0 | Tier 1 timeout (critical — exceeding blocks) |
-| `DLP_TIER2_TIMEOUT_S` | 3.0 | Tier 2 timeout (exceeding degrades) |
-| `DLP_TIER2_ENABLED` | true | Enable/disable GLiNER2 |
-| `DLP_WARM_TIER2` | true | Pre-load model at startup in background thread |
-| `DLP_STRICT` | false | Block when coverage incomplete (production: set true) |
-| `DLP_MAX_TEXT_CHARS` | 200000 | Max text length for `/mask` and `/detect` |
-
 ---
 
 ## Tests
 
 ```bash
 cd local-backend
-uv run pytest dlp_core/ tests/ -v
+.venv/bin/pytest -v
 ```
 
 Tests that need the real gliner2 model are skipped when it is not installed.
 
-Extension: `cd extension && npm test` (mocked `chrome.*` and CDP, the real service worker). Dashboard: `cd dashboard && npx tsc --noEmit && npm run build`. Cloud: `cd cloud-backend && pytest` (PostgreSQL tests run when `TEST_POSTGRES_URL` is set). CI runs all of these, the local backend on Linux, Windows and macOS.
+Extension: `cd extension && npm test` (mocked `chrome.*` and CDP, the real service worker). Dashboard: `cd dashboard && npx tsc --noEmit && npm run build`. Website: `cd website && npx tsc --noEmit && npm run build`. Cloud: `cd cloud-backend && pytest` (PostgreSQL tests run when `TEST_POSTGRES_URL` is set). Run everything at once with `scripts/run_all_tests.sh`; there is no CI yet, so these are local-only.
 
 Areas covered: merge/masking/vault invariants, Tier 1 and Tier 2, the detection pipeline, the evaluation harness and
 frozen hold-out hash, the API, security (token, origin, pinned extension ID), multimodal files, cloud sync and audit events.
-Run `pytest dlp_core tests` in `local-backend/` and `pytest` in `cloud-backend/`; per-file counts are not listed here because they drift.
+`pytest.ini` in each backend collects the whole suite (`local-backend` covers `tests/` and `dlp_core/`); per-file counts are not listed here because they drift.
 
 
 ---
 
 ## Deployment
 
-For a fleet, `installer/` has one installer per OS (service that starts at login and restarts on failure, listening on `127.0.0.1` only). The Tier 2 model is downloaded once at a **pinned commit** by `scripts/fetch_model.py` and loaded from disk, so it cannot change underneath a deployment. The extension is force-installed by Chrome policy, which can also lock protection on (`protectionLocked`).
-
-See [`docs/deployment.md`](docs/deployment.md) for the commands, the Chrome policy JSON, update handling and post-rollout checks. The extension ID is pinned (`efcejekkbkbbknfpjgbpkojgnoomggbi`); keep `doppel-extension.pem` secret, because whoever holds it can publish an update Chrome will accept as Doppel.
+For a fleet, `installer/` has one installer per OS (service that starts at login and restarts on failure, listening on `127.0.0.1` only). The Tier 2 model is downloaded once at a **pinned commit** by `scripts/fetch_model.py` and loaded from disk, so it cannot change underneath a deployment. The extension is force-installed by Chrome policy, which can also lock protection on (`protectionLocked`). The extension ID is pinned (`efcejekkbkbbknfpjgbpkojgnoomggbi`); keep `doppel-extension.pem` secret, because whoever holds it can publish an update Chrome will accept as Doppel.
 
 ---
 
@@ -419,10 +412,11 @@ GLiNER2-PII-multi selected. All labels met target threshold — no fine-tuning n
 ### Bake-off tool
 
 ```bash
-python -m dlp_core.eval.bakeoff --candidates eval/candidates.json --out eval/bakeoff --device cuda
+python -m dlp_core.eval.bakeoff --candidates <your-candidates.json> --out eval/bakeoff --device cuda
 ```
 
-Each candidate runs in its own subprocess (crash isolation). Thresholds swept offline. Usage and options are in the docstring of `local-backend/dlp_core/eval/bakeoff.py`.
+The candidates file is a `{"candidates": [...]}` list; its fields are the `Candidate` dataclass in
+`local-backend/dlp_core/eval/bakeoff.py`. Each candidate runs in its own subprocess (crash isolation). Thresholds swept offline. Usage and options are in the docstring of `local-backend/dlp_core/eval/bakeoff.py`.
 
 ---
 
@@ -462,10 +456,10 @@ AI_Privacy_Gateway/
 ├── cloud-backend/               # Cloud control plane: policies, audit, tenant config, devices (Alembic, PostgreSQL-ready)
 ├── dashboard/                   # Admin dashboard: activity, policies + history, devices, detection settings, admin log
 ├── installer/                   # Windows / macOS / Linux service installers for the local backend
-├── scripts/                     # fetch_model.py (pinned Tier 2 model), dev setup
-├── eval/                        # Evaluation sets + scoring scripts
-├── docs/                        # Architecture, ADRs, deployment guide
-└── pyproject.toml               # Root project config (uv)
+├── scripts/                     # fetch_model.py (pinned Tier 2 model), dev setup, run_all_tests.sh
+├── eval/                        # Evaluation sets, fine-tuning kit, research archive
+├── website/                     # Next.js marketing site
+└── infra/                       # VPS deployment unit files
 ```
 
 ---
@@ -481,10 +475,6 @@ AI_Privacy_Gateway/
 7. **Faker over anchors.** Descriptive anchors rejected after empirical eval (76% re-identifiability vs 14% chance baseline).
 
 -----
-
-## License
-
-See [LICENSE](LICENSE).
 
 ## Team
 
