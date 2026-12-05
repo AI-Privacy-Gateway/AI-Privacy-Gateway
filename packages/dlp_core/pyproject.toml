@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dlp-core"
+version = "0.1.0"
+description = "Deterministic and model-assisted PII detection, policy routing and offset masking for the Doppel AI Privacy Gateway."
+requires-python = ">=3.10"
+license = { text = "See the repository LICENSE" }
+
+# Import analysis: span.py, policy.py, merge.py and masker.py are stdlib-only. vault.py imports
+# cryptography lazily, but the vault is part of the core contract, so it is a base dependency.
+# keystore.py's keyring import is optional by design; install the `keystore` extra to use the OS
+# credential store instead of the 0600 file fallback.
+dependencies = [
+    "cryptography>=42.0",
+]
+
+[project.optional-dependencies]
+# Tier 2 is the only tier that needs a model runtime today. Imported lazily by tier2.engine.
+tier2 = [
+    "gliner2>=2.0.0",
+    "torch>=2.5.1",
+    "transformers>=5.2",
+    "sentence-transformers>=3.0",
+]
+# Tier 3 is scaffolded only. Keep the extra empty until the contextual judge picks a runtime;
+# adding a heavy dependency before the feature exists would make every install pay for it.
+tier3 = []
+# Evaluation and red-team harnesses run from a checkout; pytest is the only test-time import.
+eval = [
+    "pytest>=8.0",
+]
+keystore = [
+    "keyring>=25",
+]
+
+# This pyproject lives inside the package directory (packages/dlp_core/), while the import
+# package is that directory itself. Point setuptools at the parent so it discovers
+# `dlp_core`, `dlp_core.tier1`, ... without moving any source files.
+[tool.setuptools]
+package-dir = { "" = ".." }
+
+[tool.setuptools.packages.find]
+where = [".."]
+include = ["dlp_core*"]
