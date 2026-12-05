@@ -202,14 +202,11 @@ guarantee is structural.
 
 ```powershell
 # From the cloud-backend/ folder
-uv venv
-uv pip install -r requirements.txt
-
-# Or with pyproject.toml (modern uv):
-uv sync
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 
 # Run the server
-uv run uvicorn app.main:app --port 8000 --reload
+.venv/bin/uvicorn app.main:app --port 8000 --reload
 ```
 
 Open `http://localhost:8000/health` to verify.
@@ -255,8 +252,9 @@ cd AI_Privacy_Gateway/cloud-backend
 ### Step 3 — Set up the Python environment
 
 ```bash
-# Create a virtualenv + install deps + generate lockfile
-uv sync
+# Create a virtualenv and install deps (there is no pyproject.toml/lockfile here)
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ```
 
 ### Step 4 — Configure for production
@@ -302,7 +300,7 @@ server {
 **Run uvicorn on localhost only (behind the proxy):**
 
 ```bash
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4
 ```
 
 Use `--workers 4` (or `--workers $(nproc)`) for production. The default SQLite
