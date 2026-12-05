@@ -70,17 +70,17 @@ def get_mapping(request: Request, body: MappingRequest, authorization: str | Non
     _rate_limit(body.conversation_id)
 
     version = _vault.version(body.conversation_id)
+    logger = logging.getLogger("privacy_gateway.mapping")
     if body.since_version is not None and body.since_version == version:
-        logging.getLogger("privacy_gateway.mapping").info(
-            f"MAPPING conv={body.conversation_id} since={body.since_version} version={version} → unchanged (short-circuit)"
-        )
+        logger.info("MAPPING since=%s version=%s entries=0 unchanged=true",
+                    body.since_version, version)
         return MappingResponse(version=version, changed=False)
 
     entries = [MappingEntry(fake=f, real=r) for f, r in _vault.items(body.conversation_id)]
-    logging.getLogger("privacy_gateway.mapping").info(
-        f"MAPPING conv={body.conversation_id} since={body.since_version} version={version} → {len(entries)} entries"
-        + (f', firstFake="{entries[0].fake[:40]}"' if entries else " (EMPTY VAULT)")
-    )
+    # Counts only: never the conversation ID, a surrogate value or a real value. The response
+    # itself carries the mapping (the extension needs it); logs must not.
+    logger.info("MAPPING since=%s version=%s entries=%d",
+                body.since_version, version, len(entries))
     if entries:   # delivering real values is a demask-class event: audit it (counts only)
         emit_demask_audit(build_demask_audit_record(
             conversation_id=body.conversation_id, replacements_made=len(entries), text_length=0))
