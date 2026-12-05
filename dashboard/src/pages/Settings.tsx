@@ -83,7 +83,7 @@ export function Settings() {
           Every dashboard request is authenticated with your organization&apos;s
           API key. It is kept for this browser tab only (cleared when the tab
           closes). Create or rotate keys with
-          <code className="mono text-[var(--ink)]"> python -m app.admin create-org</code> on the
+          <code className="mono text-[var(--ink)]"> python -m app.cli create-org</code> on the
           cloud backend.
         </p>
         <form

@@ -378,7 +378,7 @@ Admin key auth is implemented: every request carries `X-API-Key`. Local gateways
   Enter it in **Settings**; it's kept in `sessionStorage` (cleared when the tab closes). The
   organization is derived from the key server-side. There is no per-user login yet — anyone
   with the key has admin access to that org. Create keys with
-  `python -m app.admin create-org "<name>"` on the cloud backend.
+  `python -m app.cli create-org "<name>"` on the cloud backend.
 - **Multi-org switcher:** Not needed — the key selects the org. Add a dropdown when you
   have multiple orgs.
 - **WebSocket:** Audit log polls every 2s. Switch to WS when you need

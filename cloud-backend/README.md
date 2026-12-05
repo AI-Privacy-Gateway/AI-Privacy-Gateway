@@ -358,7 +358,7 @@ The whole thing takes 30-60 minutes.
 Once the cloud backend is running on their server, create their organization:
 
 ```bash
-python -m app.admin create-org "NewCompany Inc."
+python -m app.cli create-org "NewCompany Inc."
 # organization id=2 name='NewCompany Inc.'
 # API key (shown once): <key>
 ```

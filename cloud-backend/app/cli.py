@@ -1,6 +1,6 @@
 """Admin CLI: create an organization and print its API key (shown once; only a hash is stored).
 
-    python -m app.admin create-org "NewCompany Inc."
+    python -m app.cli create-org "NewCompany Inc."
 """
 from __future__ import annotations
 
