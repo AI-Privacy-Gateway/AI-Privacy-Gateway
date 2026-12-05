@@ -43,7 +43,7 @@ export async function handleGeminiSend(source, params, body) {
 }
 
 /** Resumable protocol step 1: body carries the filename (PII) — mask it and remember it. */
-export async function handleGeminiStart(source, params, body, headers) {
+async function handleGeminiStart(source, params, body, headers) {
   const { requestId } = params;
   const tabId = source.tabId;
   const type = getHeader(headers, "x-goog-upload-header-content-type") || null;
@@ -78,7 +78,7 @@ export async function handleGeminiStart(source, params, body, headers) {
 }
 
 /** Resumable protocol final step: body is the raw file. */
-export async function handleGeminiFinalize(source, params, body, headers) {
+async function handleGeminiFinalize(source, params, body, headers) {
   const { requestId } = params;
   const tabId = source.tabId;
   const offset = getHeader(headers, "x-goog-upload-offset");

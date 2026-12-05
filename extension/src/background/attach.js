@@ -4,7 +4,7 @@ import { FETCH_PATTERNS, attachedTabs, attaching, geminiUploads, isChatGPTUrl, p
 // Attach / detach (+ recovery after service-worker restarts)
 // ─────────────────────────────────────────────────────────
 
-export async function enableFetch(tabId) {
+async function enableFetch(tabId) {
   await chrome.debugger.sendCommand({ tabId }, "Network.enable");
   await chrome.debugger.sendCommand({ tabId }, "Fetch.enable", { patterns: FETCH_PATTERNS });
   attachedTabs.add(tabId);

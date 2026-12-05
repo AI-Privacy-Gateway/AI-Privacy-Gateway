@@ -32,7 +32,7 @@ export function concatBytes(chunks) {
 
 // ── message body parsing ──────────────────────────────────
 
-export function getUserRole(msg) {
+function getUserRole(msg) {
   if (!msg) return null;
   if (msg.role) return msg.role;
   if (msg.author && msg.author.role) return msg.author.role;

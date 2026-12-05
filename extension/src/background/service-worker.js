@@ -165,7 +165,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case "DEMASK_REPORT": {       // how many pieces of text the page script restored (a count, never content)
           if (sender.tab && Number.isInteger(message.replaced)) {
             const q = message.probe && typeof message.probe === "object" ? message.probe : {};
-            const num = (v) => (Number.isInteger(v) ? v : "?");
             setDiag({ lastDemask: describeProbe(sender.tab.id, message.replaced, q) });
           }
           sendResponse({ success: true });

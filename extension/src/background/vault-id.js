@@ -5,7 +5,7 @@ import { SESSION_KEY_VAULT_IDS, lastVaultId, pendingVaultId } from "./core.js";
 // Vault id: stable per conversation (shared by prompts AND files)
 // ─────────────────────────────────────────────────────────
 
-export async function tabConvId(tabId) {
+async function tabConvId(tabId) {
   try { return convIdFromUrl((await chrome.tabs.get(tabId)).url); } catch { return null; }
 }
 

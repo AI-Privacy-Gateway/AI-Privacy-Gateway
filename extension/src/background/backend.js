@@ -95,7 +95,7 @@ export async function maskViaBackend(text, conversationId) {
  * with a JSON `detail` of machine codes (blockers / leak types) — surfaced as
  * the block reason so the user can see WHY a file was refused.
  */
-export async function maskFileViaBackend(fileBytes, filename, contentType, conversationId) {
+async function maskFileViaBackend(fileBytes, filename, contentType, conversationId) {
   const resp = await backendPost("/api/process_file", () => {
     const form = new FormData();
     form.append("file", new Blob([fileBytes], { type: contentType || "application/octet-stream" }), filename);
@@ -133,7 +133,7 @@ export function logActivity(type, details = {}) {
   return logChain;
 }
 
-export async function doLogActivity(type, details) {
+async function doLogActivity(type, details) {
   const r = await chrome.storage.local.get([
     "activityLog", "promptsMasked", "entitiesMasked", "filesMasked", "blocksCount",
   ]);

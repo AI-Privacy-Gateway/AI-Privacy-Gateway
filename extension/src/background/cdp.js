@@ -64,8 +64,8 @@ export async function getRequestBody(source, params) {
 // Request classification
 // ─────────────────────────────────────────────────────────
 
-export const AZURE_SAFE_COMPS = new Set(["blocklist", "properties", "metadata", "lease", "list"]);
-export const AZURE_CHUNK_COMPS = new Set(["block", "appendblock", "page"]);
+const AZURE_SAFE_COMPS = new Set(["blocklist", "properties", "metadata", "lease", "list"]);
+const AZURE_CHUNK_COMPS = new Set(["block", "appendblock", "page"]);
 
 export function classify(request, urlObj) {
   const path = urlObj.pathname.replace(/\/+$/, "");

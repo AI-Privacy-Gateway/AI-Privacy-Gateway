@@ -146,12 +146,12 @@ export async function handleReserve(source, params, body) {
   await cont(source, requestId, { postData: encodeJson(parsed) });
 }
 
-export async function sha256Hex(bytes) {
+async function sha256Hex(bytes) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function consumeAuthorizedBrowserFile(tabId, body) {
+async function consumeAuthorizedBrowserFile(tabId, body) {
   const queue = authorizedMaskedFiles.get(tabId);
   if (!queue || queue.length === 0) return null;
 
