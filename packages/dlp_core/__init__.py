@@ -20,6 +20,8 @@ from .audit import AuditRecord, DemaskAuditRecord, build_audit_record, build_dem
 from .detection import (
     DetectionPipeline, DetectorSpec, DetectorReport, DetectionResult,
     Detector, DetectorUnavailable, UnavailableDetector, Status,
+    Refiner, RefinerSpec, RefinerResult, RefinerReport,
+    RefinerUnavailable, UnavailableRefiner,
 )
 from .residual_scanner import scan as residual_scan
 
@@ -38,5 +40,7 @@ __all__ = [
     "emit_audit", "emit_demask_audit",
     "DetectionPipeline", "DetectorSpec", "DetectorReport", "DetectionResult",
     "Detector", "DetectorUnavailable", "UnavailableDetector", "Status",
+    "Refiner", "RefinerSpec", "RefinerResult", "RefinerReport",
+    "RefinerUnavailable", "UnavailableRefiner",
     "residual_scan",
 ]
