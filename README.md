@@ -289,7 +289,8 @@ npm run lint
 ### Limitations
 
 - Replies are restored in the page only (not on the wire); `[REDACTED:TYPE]` values that are not stored stay redacted.
-- Images and scanned PDFs are blocked (no OCR).
+- Images and scanned PDFs are blocked while `DLP_OCR_ENABLED` is off (the default). F3 adds the
+  OCR path behind that flag; until it lands, the scaffold still fails closed.
 - ChatGPT/Gemini change request formats without notice; re-verify on real traffic after updates.
 
 ### Timing logs
@@ -657,10 +658,10 @@ Files are processed per-segment (page, paragraph, cell) with offset-based edits 
 
 File type is decided by **content**, not the extension (a zip holding `word/document.xml` is Word; a renamed file is not trusted).
 
-Word and Excel output is also **scrubbed of metadata**: thumbnails, reviewer lists, custom and application properties, and author names are removed or blanked. Images cannot be read, so `DLP_IMAGE_POLICY` decides what happens to them (blocked by default); parts the scanner cannot read (charts, SmartArt) are blocked unless `DLP_OOXML_PARTS=warn`, and even then a raw scan of every package part still blocks card numbers, keys and similar hard evidence.
+Word and Excel output is also **scrubbed of metadata**: thumbnails, reviewer lists, custom and application properties, and author names are removed or blanked. Images cannot be read while `DLP_OCR_ENABLED` is off, so `DLP_IMAGE_POLICY` decides what happens to them (blocked by default); F3's OCR path is behind the flag. Parts the scanner cannot read (charts, SmartArt) are blocked unless `DLP_OOXML_PARTS=warn`, and even then a raw scan of every package part still blocks card numbers, keys and similar hard evidence.
 
 **Fail-closed rules:**
-- Scanned/image-only PDFs and standalone images → rejected (no OCR)
+- Scanned/image-only PDFs and standalone images → rejected while `DLP_OCR_ENABLED` is off (F3 scaffold)
 - Failed critical detector → no output file
 - Masked file re-read and residual-scanned
 - `strict=True` blocks when coverage is incomplete; for files this is on by default (`DLP_FILE_STRICT`), so a file is never returned while Tier 2 was down
@@ -1704,7 +1705,8 @@ process start (or in `create_app()` for the cloud), so it cannot change mid-requ
 | `DLP_STRICT` | false | Block prompts when coverage is incomplete (production: set true) |
 | `DLP_FILE_STRICT` | `true` | `/process_file` returns 422 instead of a file when any detector tier was degraded (e.g. Tier 2 down: names would go out unmasked). Set `false` to allow degraded files with the `X-DLP-Degraded` header. |
 | `DLP_MAX_TEXT_CHARS` | 200000 | Max text length for `/mask` and `/detect` |
-| `DLP_IMAGE_POLICY` | `default` | Standalone images and images embedded in Word/Excel cannot be read, so they are blocked by default. `warn` lets them through with the `image_not_inspected` warning; `block` also refuses documents that contain images. A cloud tenant setting can override it. |
+| `DLP_IMAGE_POLICY` | `default` | Standalone images and images embedded in Word/Excel cannot be read while OCR is off, so they are blocked by default. `warn` lets them through with the `image_not_inspected` warning; `block` also refuses documents that contain images. A cloud tenant setting can override it. |
+| `DLP_OCR_ENABLED` | false | F3: enable OCR and visual PII. With the flag off, images and scanned pages keep their existing fail-closed rejections. The OCR engine is an optional extra and is imported lazily. |
 | `DLP_OOXML_PARTS` | `block` | Word charts, SmartArt, glossary documents and custom XML text are not scanned, so files containing them are blocked. `warn` sends them with a warning (hard evidence such as card numbers inside them is still caught by the raw package scan). |
 | `DLP_EXTENSION_IDS` | unset | Extra extension IDs the backend accepts (the pinned ID is always allowed) |
 | `DLP_VAULT_PERSIST` | `true` | Keep fake↔real mappings across restarts (encrypted SQLite). `false` = memory only. |
@@ -1760,7 +1762,7 @@ frozen hold-out hash, the API, security (token, origin, pinned extension ID), mu
 
 ## Deployment
 
-The Tier 2 model is downloaded once at a **pinned commit** by `scripts/fetch_model.py` and loaded from disk, so it cannot change underneath a deployment. The extension is force-installed by Chrome policy, which can also lock protection on (`protectionLocked`). The extension ID is pinned (`efcejekkbkbbknfpjgbpkojgnoomggbi`); keep `doppel-extension.pem` secret, because whoever holds it can publish an update Chrome will accept as Doppel.
+Models are pinned in `scripts/models.json` (full 40-character commit SHAs) and downloaded once by `scripts/fetch_model.py` (`--list`, `--name tier2`, or `--all`), then loaded from disk, so a model cannot change underneath a deployment. The current manifest has the Tier 2 entry only; F1 and F3 add their entries when they choose an engine. The extension is force-installed by Chrome policy, which can also lock protection on (`protectionLocked`). The extension ID is pinned (`efcejekkbkbbknfpjgbpkojgnoomggbi`); keep `doppel-extension.pem` secret, because whoever holds it can publish an update Chrome will accept as Doppel.
 
 ---
 
@@ -1820,7 +1822,8 @@ AI_Privacy_Gateway/
 │   │   ├── pipeline/engine.py   # Shared singleton wiring
 │   │   ├── cloud_sync.py        # Enroll, heartbeat, audit events, policy + tenant config pull
 │   │   ├── multimodal/          # File pipeline, content-based type detection, OOXML scrubbing
-│   │   │   ├── handlers/        # Per-format handlers (PDF, Word, Excel, text)
+│   │   │   ├── handlers/        # Per-format handlers (PDF, Word, Excel, text, image)
+│   │   │   ├── ocr/             # F3 OCR protocol + offset-to-box adapter (unavailable stub)
 │   │   │   └── visual/          # Shared VisualRegion/OcrWord geometry (F3/F6 contract)
 │   │   └── security/            # Token, origin check
 │   └── tests/                   # Integration tests
