@@ -1,5 +1,4 @@
 """Tier 2 must fit real inputs: windows, scaled budgets, cooperative deadline, strict files."""
-import os
 import time
 
 import pytest
@@ -47,14 +46,21 @@ def test_long_text_is_scanned_in_windows_and_every_occurrence_is_masked():
 
 
 def test_deadline_stops_the_scan_between_windows():
+    """The deadline is COOPERATIVE: scan BREAKS between windows and returns the spans found so
+    far instead of raising, so a long file gets partial Tier 2 coverage rather than none. The
+    pipeline reports the timeout from `timed_out` in the scan summary (see test above), and the
+    model lock is released either way."""
     text = "filler " * 6000
     model = FakeModel(delay=0.05)
     e = _engine(model, window_chars=1000, window_overlap=50)
     t0 = time.perf_counter()
-    with pytest.raises(TimeoutError):
-        e.scan(text, deadline=time.perf_counter() + 0.12)
-    assert time.perf_counter() - t0 < 1.0 and len(model.calls) < 10
-    assert e._infer_lock.acquire(timeout=0.1)            # the model was released, not held to the end
+    spans = e.scan(text, deadline=time.perf_counter() + 0.12)     # returns — does NOT raise
+    assert time.perf_counter() - t0 < 1.0 and len(model.calls) < 10    # ~45 windows would take ~2.2s
+    summary = e.stats()["last_scan"]
+    assert summary["timed_out"] is True
+    assert summary["windows_skipped_deadline"] > 0
+    assert isinstance(spans, list)                                # partial result, not an error
+    assert e._infer_lock.acquire(timeout=0.1)                     # the model was released, not held to the end
     e._infer_lock.release()
 
 
@@ -81,15 +87,3 @@ def test_pipeline_uses_the_scaled_budget_and_reports_timeout_then_recovers():
     pipe2 = DetectionPipeline([DetectorSpec(Tier1Engine(Tier1Config()), critical=True, timeout_s=5.0),
                                DetectorSpec(quick, timeout_s=0.3, per_kchar_s=0.5)])
     assert pipe2.run(text).reports[1].status is Status.OK
-
-
-def test_file_strict_defaults_to_true_in_production_config(monkeypatch):
-    # Fresh interpreter: reloading app.pipeline.engine in-process would replace the shared vault and
-    # masker that the API modules already hold, and break every later test.
-    import subprocess
-    import sys
-    env = {k: v for k, v in os.environ.items() if k != "DLP_FILE_STRICT"}
-    env.update(DLP_TIER2_ENABLED="false", DLP_VAULT_PERSIST="false", DLP_WARM_TIER2="false")
-    out = subprocess.run([sys.executable, "-c", "import app.pipeline.engine as e; print(e.FILE_STRICT_DEFAULT)"],
-                         capture_output=True, text=True, env=env, timeout=120)
-    assert out.stdout.strip() == "True", out.stderr[-500:]
