@@ -1707,6 +1707,9 @@ process start (or in `create_app()` for the cloud), so it cannot change mid-requ
 | `DLP_MAX_TEXT_CHARS` | 200000 | Max text length for `/mask` and `/detect` |
 | `DLP_IMAGE_POLICY` | `default` | Standalone images and images embedded in Word/Excel cannot be read while OCR is off, so they are blocked by default. `warn` lets them through with the `image_not_inspected` warning; `block` also refuses documents that contain images. A cloud tenant setting can override it. |
 | `DLP_OCR_ENABLED` | false | F3: enable OCR and visual PII. With the flag off, images and scanned pages keep their existing fail-closed rejections. The OCR engine is an optional extra and is imported lazily. |
+| `DLP_GATEWAY_ENABLED` | false | F6: enable the OpenAI-compatible `/v1/chat/completions` gateway. With the flag off the route returns 501 before reading credentials; the F6 scaffold still returns 501 (not implemented) when on. |
+| `DLP_OTEL_ENABLED` | false | F8: install JSON logging and tracing, and mount `/metrics`. Off means no SDK import, no exporter, no log-handler change and no metrics route. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | OTLP endpoint used only when `DLP_OTEL_ENABLED` is on and the optional SDK is installed. Unset uses the SDK default (`localhost:4317`). |
 | `DLP_OOXML_PARTS` | `block` | Word charts, SmartArt, glossary documents and custom XML text are not scanned, so files containing them are blocked. `warn` sends them with a warning (hard evidence such as card numbers inside them is still caught by the raw package scan). |
 | `DLP_EXTENSION_IDS` | unset | Extra extension IDs the backend accepts (the pinned ID is always allowed) |
 | `DLP_VAULT_PERSIST` | `true` | Keep fake↔real mappings across restarts (encrypted SQLite). `false` = memory only. |
@@ -1722,6 +1725,20 @@ Audit events that can't be delivered are retried (bounded buffer), and demask ca
 With cloud sync enabled, the org's **deny terms** (project/client names that must never leave) and
 **internal domains** (`corp.acme.com`: every `*.corp.acme.com` host is internal) are pulled from the cloud
 with the policies and applied live to Tier 1. Edit them with `PUT /api/tenant-config` (admin key).
+
+### Gateway and observability (F6/F8 scaffold)
+
+`POST /v1/chat/completions` always exists so an OpenAI-compatible client gets a clear answer.
+While `DLP_GATEWAY_ENABLED` is off it returns 501 `gateway disabled` before reading the token;
+when the flag is on it requires the install token and still returns 501 until F6 implements
+masking and upstream forwarding. The request body is never logged or echoed.
+
+When `DLP_OTEL_ENABLED` is on, the app installs the JSON log formatter (timestamp, level, logger,
+message, `trace_id`, allow-listed metadata, exception class only) and tries to configure an OTLP
+tracer; a missing optional SDK logs a warning and leaves masking untouched. `/metrics` is mounted
+only in that mode and requires both a loopback peer and `Authorization: Bearer <install token>`.
+The local Collector/Prometheus/Grafana stack is `infra/docker-compose.yml`; see
+`docs/observability.md` for the metric/span names and the no-PII rules.
 
 ### Cloud backend
 
@@ -1784,6 +1801,9 @@ Extension: `cd extension && npm test` (mocked `chrome.*` and CDP, the real servi
 
 Areas covered: merge/masking/vault invariants, Tier 1 and Tier 2, the detection pipeline, the evaluation harness and
 frozen hold-out hash, the API, security (token, origin, pinned extension ID), multimodal files, cloud sync and audit events.
+`tests/test_no_pii_in_logs.py` runs representative `/api/mask`, `/api/detect`, `/api/process_file` and
+`/api/mapping` requests with synthetic secrets and asserts none appears in captured JSON logs; extend it
+whenever a feature adds a log field.
 `pytest.ini` in each backend collects the whole suite (`local-backend` covers `tests/` and `../packages/dlp_core/`; `packages/dlp_core/pytest.ini` collects the package when run from its own directory); per-file counts are not listed here because they drift.
 
 ---
@@ -1842,13 +1862,15 @@ AI_Privacy_Gateway/
 │       ├── tier1/               # Deterministic (regex + validators) — 24 entity types
 │       ├── tier2/               # Semantic (GLiNER2-PII) — 17 labels
 │       ├── tier3/               # F1 contextual judge seam (config + unavailable refiner)
-│       └── eval/                # Eval harness + bake-off + frozen hold-outs + case format
+│       └── eval/                # Eval harness + bake-off + hold-outs + case format + red-team skeleton
 ├── local-backend/               # FastAPI backend (installs dlp-core editable)
 │   ├── requirements.txt         # Service dependencies + `-e ../packages/dlp_core`
 │   ├── app/                     # FastAPI layer (thin wrappers)
-│   │   ├── api/                 # mask, demask, mapping, detect, process_file, policies
+│   │   ├── api/                 # mask, demask, mapping, detect, process_file, policies, proxy
 │   │   ├── pipeline/engine.py   # Shared singleton wiring
 │   │   ├── cloud_sync.py        # Enroll, heartbeat, audit events, policy + tenant config pull
+│   │   ├── gateway/             # F6 OpenAI/MCP seams (no network call in the scaffold)
+│   │   ├── observability/       # F8 JSON logs, metrics registry, lazy OTel seam
 │   │   ├── multimodal/          # File pipeline, content-based type detection, OOXML scrubbing
 │   │   │   ├── handlers/        # Per-format handlers (PDF, Word, Excel, text, image)
 │   │   │   ├── ocr/             # F3 OCR protocol + offset-to-box adapter (unavailable stub)
