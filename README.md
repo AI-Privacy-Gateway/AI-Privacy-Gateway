@@ -148,7 +148,8 @@ User types prompt / uploads file in ChatGPT
 ```bash
 cd local-backend
 
-# Install dependencies (includes gliner2, torch, transformers for Tier 2)
+# Install dependencies (includes gliner2, torch, transformers for Tier 2, and the shared
+# packages/dlp_core package as an editable install)
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
@@ -351,7 +352,7 @@ residual scanner that fail-closes if any PII survives.
 ### Layout
 
 ```
-dlp_core/                              ← DETECTION ENGINE (pure Python)
+packages/dlp_core/                     ← DETECTION ENGINE (shared Python package, `pip install -e`)
 ├── span.py                            # Span contract (start, end, label, score, source, validated)
 ├── policy.py                          # Label → Action (REDACT / FAKER / KEEP; unknown = REDACT)
 ├── merge.py                           # MergeEngine (unions overlaps, strictest action wins)
@@ -1722,7 +1723,7 @@ Extension: `cd extension && npm test` (mocked `chrome.*` and CDP, the real servi
 
 Areas covered: merge/masking/vault invariants, Tier 1 and Tier 2, the detection pipeline, the evaluation harness and
 frozen hold-out hash, the API, security (token, origin, pinned extension ID), multimodal files, cloud sync and audit events.
-`pytest.ini` in each backend collects the whole suite (`local-backend` covers `tests/` and `dlp_core/`); per-file counts are not listed here because they drift.
+`pytest.ini` in each backend collects the whole suite (`local-backend` covers `tests/` and `../packages/dlp_core/`; `packages/dlp_core/pytest.ini` collects the package when run from its own directory); per-file counts are not listed here because they drift.
 
 ---
 
@@ -1756,7 +1757,7 @@ python -m dlp_core.eval.bakeoff --candidates <your-candidates.json> --out eval/b
 ```
 
 The candidates file is a `{"candidates": [...]}` list; its fields are the `Candidate` dataclass in
-`local-backend/dlp_core/eval/bakeoff.py`. Each candidate runs in its own subprocess (crash isolation). Thresholds swept offline. Usage and options are in the docstring of `local-backend/dlp_core/eval/bakeoff.py`.
+`packages/dlp_core/eval/bakeoff.py`. Each candidate runs in its own subprocess (crash isolation). Thresholds swept offline. Usage and options are in the docstring of `packages/dlp_core/eval/bakeoff.py`.
 
 ---
 
@@ -1764,20 +1765,22 @@ The candidates file is a `{"candidates": [...]}` list; its fields are the `Candi
 
 ```
 AI_Privacy_Gateway/
-├── local-backend/               # FastAPI backend + detection engine
-│   ├── dlp_core/                # Pure Python detection engine 
-│   │   ├── span.py              # Span contract (start, end, label, score, source, validated)
-│   │   ├── policy.py            # Label → Action (unknown = REDACT, fail-closed)
-│   │   ├── merge.py             # MergeEngine (union overlaps, strictest wins)
-│   │   ├── masker.py            # OffsetMasker (offset-based, no str.replace) + Demasker
-│   │   ├── vault.py             # Vault (Fernet-sealed, HMAC-keyed); PersistentVault = encrypted SQLite
-│   │   ├── keystore.py          # OS credential store for the vault keys (file fallback)
-│   │   ├── detection.py         # DetectionPipeline (parallel tiers, timeouts, degraded)
-│   │   ├── segments.py          # SegmentMasker (per-segment offset edits for files)
-│   │   ├── residual_scanner.py # Independent last-gate (checksums only, fail-closed)
-│   │   ├── tier1/               # Deterministic (regex + validators) — 24 entity types
-│   │   ├── tier2/               # Semantic (GLiNER2-PII) — 17 labels
-│   │   └── eval/                # Eval harness + bake-off + frozen hold-outs
+├── packages/
+│   └── dlp_core/                # Shared pure Python detection engine (package `dlp-core`)
+│       ├── span.py              # Span contract (start, end, label, score, source, validated)
+│       ├── policy.py            # Label → Action (unknown = REDACT, fail-closed)
+│       ├── merge.py             # MergeEngine (union overlaps, strictest wins)
+│       ├── masker.py            # OffsetMasker (offset-based, no str.replace) + Demasker
+│       ├── vault.py             # Vault (Fernet-sealed, HMAC-keyed); PersistentVault = encrypted SQLite
+│       ├── keystore.py          # OS credential store for the vault keys (file fallback)
+│       ├── detection.py         # DetectionPipeline (parallel tiers, timeouts, degraded)
+│       ├── segments.py          # SegmentMasker (per-segment offset edits for files)
+│       ├── residual_scanner.py # Independent last-gate (checksums only, fail-closed)
+│       ├── tier1/               # Deterministic (regex + validators) — 24 entity types
+│       ├── tier2/               # Semantic (GLiNER2-PII) — 17 labels
+│       └── eval/                # Eval harness + bake-off + frozen hold-outs
+├── local-backend/               # FastAPI backend (installs dlp-core editable)
+│   ├── requirements.txt         # Service dependencies + `-e ../packages/dlp_core`
 │   ├── app/                     # FastAPI layer (thin wrappers)
 │   │   ├── api/                 # mask, demask, mapping, detect, process_file, policies
 │   │   ├── pipeline/engine.py   # Shared singleton wiring

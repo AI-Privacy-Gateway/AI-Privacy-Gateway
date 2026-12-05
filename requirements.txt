@@ -1,3 +1,9 @@
+# Convenience install for a checkout that runs both Python services:
+#   pip install -r requirements.txt
+# Service-specific environments should use local-backend/requirements.txt or
+# cloud-backend/requirements.txt from inside that directory (they install the shared
+# packages/dlp_core editable). This file mirrors their union and uses a root-relative
+# editable path so it also works when pip is run from the repository root.
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.8
@@ -19,7 +25,8 @@ pytest>=8.0
 httpx>=0.27
 keyring>=25  # OS credential store for the vault keys; optional, falls back to a 0600 file
 
-
 sqlalchemy>=2.1.2
 alembic>=1.13
 psycopg[binary]>=3.2
+
+-e ./packages/dlp_core
