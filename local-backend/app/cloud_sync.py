@@ -122,15 +122,64 @@ _audit_buffer = _CloudAuditBuffer()
 
 _LABEL_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 
+# The cloud's POST /api/audit schema accepts exactly these fields. Egress rebuilds every event
+# from this allow-list, so a future caller (or a bug) cannot smuggle text/content into the cloud.
+AUDIT_EVENT_TYPES = frozenset({"mask", "detect", "file", "fail_closed", "demask"})
+AUDIT_EVENT_FIELDS = frozenset({
+    "event_type", "entity_types", "entity_count", "conversation_id", "latency_ms",
+})
+
 
 def _safe_conversation_id(value: Optional[str]) -> Optional[str]:
     """The cloud schema only accepts this charset/length; anything else is dropped (not sent)."""
-    return value if is_valid_conversation_id(value) else None
+    return value if isinstance(value, str) and is_valid_conversation_id(value) else None
 
 
 def _safe_label(value: Optional[str]) -> str:
     v = (value or "").upper()
     return v if _LABEL_RE.match(v) else "UNKNOWN"
+
+
+def _sanitize_audit_event(event: object) -> Optional[dict]:
+    """Rebuild one audit event from the allow-list; return None if it is not sendable.
+
+    `record_event` already produces this shape, but the audit buffer is also a trust boundary.
+    Invalid labels/counts are dropped here rather than sent and rejected by the cloud (which
+    would make the push loop retry the same bad event forever).
+    """
+    if not isinstance(event, dict):
+        return None
+    event_type = event.get("event_type")
+    if event_type not in AUDIT_EVENT_TYPES:
+        return None
+
+    types: dict[str, int] = {}
+    raw_types = event.get("entity_types")
+    if isinstance(raw_types, dict):
+        for label, count in raw_types.items():
+            if not isinstance(label, str):
+                continue
+            norm = label.strip().upper()
+            if not _LABEL_RE.match(norm):
+                continue
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                continue
+            types[norm] = min(count, 10_000_000)
+
+    raw_count = event.get("entity_count", 0)
+    entity_count = (max(0, min(raw_count, 10_000_000))
+                    if isinstance(raw_count, int) and not isinstance(raw_count, bool) else 0)
+
+    payload = {
+        "event_type": event_type,
+        "entity_types": types,
+        "entity_count": entity_count,
+        "conversation_id": _safe_conversation_id(event.get("conversation_id")),
+    }
+    latency = event.get("latency_ms")
+    if isinstance(latency, (int, float)) and not isinstance(latency, bool):
+        payload["latency_ms"] = max(0, min(int(latency), 3_600_000))
+    return payload
 
 
 def record_event(event_type: str, *, entity_types: Optional[dict] = None, entity_count: Optional[int] = None,
@@ -142,7 +191,7 @@ def record_event(event_type: str, *, entity_types: Optional[dict] = None, entity
     cloud sync must not be able to break the masking path.
     """
     try:
-        if event_type not in ("mask", "detect", "file", "fail_closed", "demask"):
+        if event_type not in AUDIT_EVENT_TYPES:
             return
         types = {_safe_label(k): max(0, int(v)) for k, v in (entity_types or {}).items()}
         ev: dict = {
@@ -337,24 +386,28 @@ def _flush_audit() -> None:
     if not _have_credentials():
         _audit_buffer.drain()   # sync not configured: don't let the buffer grow
         return
-    events = _audit_buffer.drain()
+    # Sanitise before aggregation (so a malformed buffered count cannot break _aggregate) and
+    # again before egress (so nothing outside the allow-list can ever be posted). An unsendable
+    # event is dropped here, not retried forever.
+    events = [p for p in (_sanitize_audit_event(e) for e in _audit_buffer.drain()) if p is not None]
     if not events:
         return
     aggregated = _aggregate(events)
+    payloads = [p for p in (_sanitize_audit_event(e) for e in aggregated) if p is not None]
     hdr = _auth()
     if hdr is None:                      # cloud unreachable / not enrolled yet: keep everything
-        _audit_buffer.requeue(aggregated)
+        _audit_buffer.requeue(payloads)
         return
     failed: list[dict] = []
-    for i, event in enumerate(aggregated):
+    for i, payload in enumerate(payloads):
         try:
-            ok = _post_json(f"{CLOUD_URL}/api/audit", hdr, event) is not None
+            ok = _post_json(f"{CLOUD_URL}/api/audit", hdr, payload) is not None
         except _Unauthorized:
             _forget_token()
             ok = False
         if not ok:
             # Cloud likely down or token revoked: stop hammering it, requeue the rest as-is.
-            failed.extend(aggregated[i:])
+            failed.extend(payloads[i:])
             break
     if failed:
         _audit_buffer.requeue(failed)
