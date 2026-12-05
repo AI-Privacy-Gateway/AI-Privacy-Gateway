@@ -12,8 +12,8 @@ from app.defaults import CANONICAL_DEFAULT_POLICIES
 
 
 def test_canonical_catalog_size_and_types():
-    # Exactly 39 canonical entities
-    assert len(CANONICAL_DEFAULT_POLICIES) == 39
+    # Exactly 40 canonical entities
+    assert len(CANONICAL_DEFAULT_POLICIES) == 40
 
     # No aliases
     for alias in ["SSN", "SECRET", "ACCESS_TOKEN", "CARD_NUMBER"]:

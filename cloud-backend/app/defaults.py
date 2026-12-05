@@ -1,7 +1,7 @@
 """Canonical default policies catalog for the Cloud Control Plane.
 
 Single source of truth matching local-backend/dlp_core/policy.py ROUTING_TABLE.
-Contains all 39 canonical configurable entities and their default actions.
+Contains all 40 canonical configurable entities and their default actions.
 
 Rules:
 - Aliases (SSN, SECRET, ACCESS_TOKEN, CARD_NUMBER) are excluded (handled by normalization).
@@ -41,6 +41,7 @@ CANONICAL_DEFAULT_POLICIES: dict[str, str] = {
     "DRIVERS_LICENSE_NUMBER": "redact",
     "ACCOUNT_ID": "redact",
     "SENSITIVE_DATE": "redact",
+    "DATE": "redact",
     "DENY_TERM": "redact",
 
     # Credentials & Secrets -> redact

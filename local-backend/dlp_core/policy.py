@@ -161,6 +161,9 @@ ROUTING_TABLE: Mapping[str, RoutingEntry] = {
     "DRIVERS_LICENSE_NUMBER": RoutingEntry(_R, _CRIT, _GOV),
     "ACCOUNT_ID": RoutingEntry(_R, _HIGH, _GOV),
     "SENSITIVE_DATE": RoutingEntry(_R, _MED, _PII),
+    # Generic `date` from Tier 2 (see dlp_core.tier2.config.DEFAULT_LABELS). Explicit rather than
+    # left to the fail-closed default so the action is admin-visible and overridable like any other.
+    "DATE": RoutingEntry(_R, _MED, _PII),
     "DENY_TERM": RoutingEntry(_R, _HIGH, _CRED),
 
     # Secrets & credentials -> REDACT + NO_STORE
