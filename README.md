@@ -1735,10 +1735,12 @@ masking and upstream forwarding. The request body is never logged or echoed.
 
 When `DLP_OTEL_ENABLED` is on, the app installs the JSON log formatter (timestamp, level, logger,
 message, `trace_id`, allow-listed metadata, exception class only) and tries to configure an OTLP
-tracer; a missing optional SDK logs a warning and leaves masking untouched. `/metrics` is mounted
-only in that mode and requires both a loopback peer and `Authorization: Bearer <install token>`.
-The local Collector/Prometheus/Grafana stack is `infra/docker-compose.yml`; see
-`docs/observability.md` for the metric/span names and the no-PII rules.
+tracer; a missing optional SDK logs a warning and leaves masking untouched. Install it only where
+you want tracing: `pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-grpc`.
+`/metrics` is mounted only in that mode and requires both a loopback peer and
+`Authorization: Bearer <install token>`. The local Collector/Prometheus/Grafana stack is
+`infra/docker-compose.yml`; see `docs/observability.md` for the metric/span names and the no-PII
+rules.
 
 ### Cloud backend
 
@@ -1803,7 +1805,9 @@ Areas covered: merge/masking/vault invariants, Tier 1 and Tier 2, the detection 
 frozen hold-out hash, the API, security (token, origin, pinned extension ID), multimodal files, cloud sync and audit events.
 `tests/test_no_pii_in_logs.py` runs representative `/api/mask`, `/api/detect`, `/api/process_file` and
 `/api/mapping` requests with synthetic secrets and asserts none appears in captured JSON logs; extend it
-whenever a feature adds a log field.
+whenever a feature adds a log field. The red-team command used by the testing gate
+(`python -m dlp_core.eval.redteam --fail-above 0.0`) prints an explicit skip and writes no report until
+F7 supplies the campaign runner and corpus; it never fabricates a clean run.
 `pytest.ini` in each backend collects the whole suite (`local-backend` covers `tests/` and `../packages/dlp_core/`; `packages/dlp_core/pytest.ini` collects the package when run from its own directory); per-file counts are not listed here because they drift.
 
 ---
