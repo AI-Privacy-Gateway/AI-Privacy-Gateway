@@ -37,6 +37,7 @@ from dlp_core.detection import DetectionPipeline, DetectionResult, DetectorSpec
 from dlp_core.merge import MergeEngine
 # Re-exported on purpose: consumers reach it as `engine.residual_scan` (app/api/mask.py) and
 # `from app.pipeline.engine import residual_scan` (app/multimodal/pipeline.py). Not dead code.
+from dlp_core.features import env_flag
 from dlp_core.residual_scanner import scan as residual_scan
 from dlp_core.tier1 import Tier1Config, Tier1Engine
 from dlp_core.tier2 import Tier2Config, Tier2Engine
@@ -63,7 +64,8 @@ IMAGE_POLICY = os.environ.get("DLP_IMAGE_POLICY", "default").strip().lower()
 if IMAGE_POLICY not in IMAGE_POLICIES:
     raise RuntimeError(f"DLP_IMAGE_POLICY must be one of {IMAGE_POLICIES}")
 STRICT_DEFAULT = _env_bool("DLP_STRICT", False)
-REWRITE_ENABLED = _env_bool("DLP_REWRITE_ENABLED", False)
+TIER3_ENABLED = env_flag("DLP_TIER3_ENABLED")
+REWRITE_ENABLED = env_flag("DLP_REWRITE_ENABLED")
 WARM_TIER2 = _env_bool("DLP_WARM_TIER2", True)
 MAX_TEXT_CHARS = int(_env_float("DLP_MAX_TEXT_CHARS", 200_000))
 
@@ -123,6 +125,14 @@ if os.environ.get("GLINER_ONNX_PATH"):
     import warnings
     warnings.warn("GLINER_ONNX_PATH is ignored: ONNX inference is not implemented for Tier 2.")
 
+# Tier 3 is a post-merge refiner, not a detector. The import and the model runtime stay behind
+# DLP_TIER3_ENABLED (default off); the scaffold judge reports "unavailable" until F1 lands, so
+# enabling the flag early can only keep the spans the detectors already found.
+_refiners = []
+if TIER3_ENABLED:
+    from dlp_core.tier3 import build_spec as build_tier3_spec
+    _refiners.append(build_tier3_spec())
+
 _pipeline = DetectionPipeline([
     DetectorSpec(_tier1, critical=True, timeout_s=TIER1_TIMEOUT_S,
                  per_kchar_s=_env_float("DLP_TIER1_PER_KCHAR_S", 0.05),
@@ -130,7 +140,7 @@ _pipeline = DetectionPipeline([
     DetectorSpec(_tier2, critical=False, timeout_s=TIER2_TIMEOUT_S,
                  per_kchar_s=_env_float("DLP_TIER2_PER_KCHAR_S", 0.5),
                  max_s=_env_float("DLP_TIER2_MAX_S", 20.0), file_max_s=_env_float("DLP_TIER2_FILE_MAX_S", 300.0)),
-], merge=MergeEngine(min_scores=load_min_scores()))
+], merge=MergeEngine(min_scores=load_min_scores()), refiners=_refiners)
 _masker = OffsetMasker(_vault, _surrogate)
 _demasker = Demasker(_vault)
 
