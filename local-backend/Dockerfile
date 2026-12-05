@@ -1,7 +1,11 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
+
+# Build from the repository root so the shared requirements file and (after the package split)
+# packages/ are available: docker build -f local-backend/Dockerfile .
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+COPY local-backend/ /app/
 EXPOSE 8765
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8765"]
