@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [development, testing, main]
+  push:
+    branches: [development, testing, main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "20"
+
+jobs:
+  # ── Local backend: fast tests on every PR; model tests self-skip ───────────
+  local-backend:
+    name: local-backend (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies (CPU-only torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Run tests
+        working-directory: local-backend
+        env:
+          DLP_VAULT_PERSIST: "false"
+          DLP_FILE_STRICT: "false"
+        run: pytest -q
+
+  # ── Cloud backend, with PostgreSQL for the Alembic/production-path test ────
+  cloud-backend:
+    name: cloud-backend (pytest + postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: doppel
+          POSTGRES_PASSWORD: doppel
+          POSTGRES_DB: doppel_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U doppel"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Run tests
+        working-directory: cloud-backend
+        env:
+          TEST_POSTGRES_URL: postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test
+        run: pytest -q
+
+  extension:
+    name: extension (test + lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+        working-directory: extension
+      - run: npm test
+        working-directory: extension
+      - run: npm run lint
+        working-directory: extension
+
+  dashboard:
+    name: dashboard (typecheck + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+        working-directory: dashboard
+      - run: npm run typecheck
+        working-directory: dashboard
+      - run: npm run build
+        working-directory: dashboard
+
+  website:
+    name: website (typecheck + lint + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+        working-directory: website
+      - run: npm run typecheck
+        working-directory: website
+      - run: npm run lint
+        working-directory: website
+      - run: npm run build
+        working-directory: website
+
+  # ── Gate for branch protection: one required check instead of five ─────────
+  required:
+    name: required-checks
+    if: always()
+    needs: [local-backend, cloud-backend, extension, dashboard, website]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any job failed or was cancelled
+        run: |
+          echo '${{ toJSON(needs) }}'
+          if echo '${{ toJSON(needs) }}' | grep -Eq '"result": "(failure|cancelled)"'; then exit 1; fi

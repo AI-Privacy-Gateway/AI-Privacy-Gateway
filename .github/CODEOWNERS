@@ -1,0 +1,59 @@
+# CODEOWNERS: GitHub requests a review from every matching owner automatically.
+# The LAST matching pattern wins, so general rules come first and specific rules after.
+# Replace each placeholder handle with a real GitHub username or team (@org/team-name).
+# Branch protection must have "Require review from Code Owners" switched on.
+#
+#   Lead / maintainer .... @LEAD_HANDLE
+#   Engineer A (F1, F2) .. @ENGINEER_A_HANDLE   Detection Intelligence
+#   Engineer B (F3) ...... @ENGINEER_B_HANDLE   Multimodal AI
+#   Engineer C (F4, F5) .. @ENGINEER_C_HANDLE   Agentic Admin (cloud)
+#   Engineer D (F6-F8) ... @ENGINEER_D_HANDLE   Gateway, Observability, Red Team
+
+# ── Default: everything needs the lead ───────────────────────────────────────
+*                                               @LEAD_HANDLE
+
+# ── Repo tooling and process: Engineer D + lead ──────────────────────────────
+/.github/                                       @ENGINEER_D_HANDLE @LEAD_HANDLE
+/scripts/                                       @ENGINEER_D_HANDLE @LEAD_HANDLE
+/infra/                                         @ENGINEER_D_HANDLE
+/requirements*.txt                              @ENGINEER_D_HANDLE @LEAD_HANDLE
+/docs/adr/                                      @LEAD_HANDLE
+
+# ── Shared detection core (before and after the move to packages/) ───────────
+/local-backend/dlp_core/                        @ENGINEER_A_HANDLE @ENGINEER_D_HANDLE
+/packages/dlp_core/                             @ENGINEER_A_HANDLE @ENGINEER_D_HANDLE
+/packages/dlp_core/span.py                      @ENGINEER_A_HANDLE @ENGINEER_B_HANDLE @ENGINEER_D_HANDLE
+/packages/dlp_core/detection.py                 @ENGINEER_A_HANDLE @ENGINEER_D_HANDLE
+/packages/dlp_core/policy.py                    @ENGINEER_A_HANDLE @ENGINEER_C_HANDLE
+/packages/dlp_core/segments.py                  @ENGINEER_B_HANDLE @ENGINEER_A_HANDLE
+
+# ── F1 / F2: Detection Intelligence (Engineer A) ─────────────────────────────
+/packages/dlp_core/tier3/                       @ENGINEER_A_HANDLE @ENGINEER_D_HANDLE
+/packages/dlp_core/rewrite.py                   @ENGINEER_A_HANDLE @ENGINEER_D_HANDLE
+/packages/dlp_core/eval/business_secret*        @ENGINEER_A_HANDLE
+/local-backend/app/api/mask.py                  @ENGINEER_A_HANDLE @ENGINEER_D_HANDLE
+/local-backend/app/services/masking.py          @ENGINEER_A_HANDLE @ENGINEER_D_HANDLE
+/extension/                                     @ENGINEER_A_HANDLE @LEAD_HANDLE
+
+# ── F3: Multimodal AI (Engineer B) ───────────────────────────────────────────
+/local-backend/app/multimodal/                  @ENGINEER_B_HANDLE @ENGINEER_D_HANDLE
+/local-backend/tests/test_multimodal.py         @ENGINEER_B_HANDLE
+/local-backend/tests/test_ooxml_and_images.py   @ENGINEER_B_HANDLE
+/scripts/fetch_model.py                         @ENGINEER_B_HANDLE @ENGINEER_A_HANDLE @ENGINEER_D_HANDLE
+
+# ── F4 / F5: Agentic Admin, cloud only (Engineer C) ──────────────────────────
+/cloud-backend/                                 @ENGINEER_C_HANDLE @LEAD_HANDLE
+/cloud-backend/app/agents/                      @ENGINEER_C_HANDLE @ENGINEER_D_HANDLE
+/cloud-backend/alembic/                         @ENGINEER_C_HANDLE @LEAD_HANDLE
+/dashboard/                                     @ENGINEER_C_HANDLE
+
+# ── F6 / F7 / F8: Gateway, Red Team, Observability (Engineer D) ──────────────
+/local-backend/app/api/proxy.py                 @ENGINEER_D_HANDLE @ENGINEER_A_HANDLE
+/local-backend/app/gateway/                     @ENGINEER_D_HANDLE
+/local-backend/app/observability/               @ENGINEER_D_HANDLE
+/local-backend/app/security/                    @ENGINEER_D_HANDLE @LEAD_HANDLE
+/packages/dlp_core/eval/redteam*                @ENGINEER_D_HANDLE
+/packages/dlp_core/eval/attacks*                @ENGINEER_D_HANDLE
+
+# ── Website: lead only ───────────────────────────────────────────────────────
+/website/                                       @LEAD_HANDLE

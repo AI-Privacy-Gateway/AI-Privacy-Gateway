@@ -1,0 +1,62 @@
+name: Testing gate
+
+# Heavier checks that only run on PRs into `testing` and `main`: pinned-model tests,
+# the evaluation sets and the red-team leak-rate gate. Each step self-skips until its
+# feature lands, so this workflow is safe to merge before F1-F8 exist.
+on:
+  pull_request:
+    branches: [testing, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    name: evals and red-team gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Cache pinned models
+        uses: actions/cache@v4
+        with:
+          path: local-backend/models
+          key: models-${{ hashFiles('scripts/fetch_model.py') }}
+      - name: Fetch pinned models
+        run: |
+          if [ -f scripts/fetch_model.py ] && grep -q "PINNED" scripts/fetch_model.py; then
+            python scripts/fetch_model.py --all
+          else
+            echo "No pinned-model manifest yet; skipping."
+          fi
+      - name: Model-dependent tests and eval sets
+        working-directory: local-backend
+        env:
+          DLP_VAULT_PERSIST: "false"
+        run: pytest -q -m "model or eval" || [ $? -eq 5 ]   # exit 5 = nothing collected
+      - name: Red-team leak-rate gate
+        run: |
+          if [ -f packages/dlp_core/eval/redteam.py ]; then
+            python -m dlp_core.eval.redteam --fail-above 0.0 --report redteam-report.json
+          else
+            echo "Red-team harness not merged yet; skipping."
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-reports
+          path: |
+            redteam-report.json
+            local-backend/**/eval_report*.json
+          if-no-files-found: ignore
