@@ -1,7 +1,8 @@
 # Detection fine-tuning kit (Tier 2 GLiNER2 + scoring)
 
 Everything needed to measure and fine-tune the detection layer, kept apart from the pipeline code.
-Full write-up with every run and every label: `REPORT.md` in this folder.
+The per-label before/after numbers below come from two `run_baseline` runs compared with
+`scripts/compare_reports.py` (see *How to run*).
 
 ## Result in one table
 
@@ -52,7 +53,7 @@ Adjust the hold-out path if it lives elsewhere. The scorer reuses `dlp_core/eval
 
 About 1.2 GB (GitHub's limit is 100 MB, and models are fetched, not committed). Stored at: https://huggingface.co/Hager290/DoppelFT (if the repo is private, run `hf auth login` first).
 To use it, point `Tier2Config.model_name` at the folder. Whether to add `organization` and `phone_number` to
-`DEFAULT_LABELS` is a team decision (see the report, Section 14).
+`DEFAULT_LABELS` is a team decision — record the choice here when the team makes it.
 
 ## Rules of thumb learned
 

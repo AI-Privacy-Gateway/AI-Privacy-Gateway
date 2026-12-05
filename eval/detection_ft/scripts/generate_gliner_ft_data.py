@@ -20,7 +20,7 @@ e.g. {"person": []} for "The Jordan River flows into the Dead Sea".
 
 Usage:
   python generate_gliner_ft_data.py --n-train 3000 --n-dev 300 --seed 7 \
-      --exclude src/dlp_core/eval/holdout_v1.jsonl src/eval/eval_set_v2.jsonl
+      --exclude dlp_core/eval/holdout_v1.jsonl eval/eval_set_v1.json
 """
 from __future__ import annotations
 
