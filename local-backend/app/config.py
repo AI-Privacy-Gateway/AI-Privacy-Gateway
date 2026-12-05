@@ -6,5 +6,5 @@ DEBUG_LOGGING_ENABLED = os.getenv("DEBUG_LOGGING_ENABLED", "false").lower() == "
 VAULT_EXPIRY_HOURS = int(os.getenv("VAULT_EXPIRY_HOURS", 24))
 
 # Fail-closed by construction: any pipeline exception should propagate to a
-# blocked response, never a silent pass-through. See docs/architecture.md 1.4.
+# blocked response, never a silent pass-through.
 FAIL_CLOSED = True
