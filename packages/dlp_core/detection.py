@@ -1,23 +1,32 @@
-"""DetectionPipeline: run every tier in parallel, merge, and say honestly what ran.
+"""DetectionPipeline: run every tier in parallel, merge, optionally refine, and say honestly
+what ran.
 
     pipe = DetectionPipeline([DetectorSpec(Tier1Engine(), critical=True, timeout_s=0.5),
-                              DetectorSpec(UnavailableDetector("tier2", {"PERSON", ...}))])
+                              DetectorSpec(UnavailableDetector("tier2", {"PERSON", ...}))],
+                             refiners=[RefinerSpec(Tier3Judge(), timeout_s=0.8)])
     result = pipe.run(text)
-    result.merged      # disjoint spans to mask
+    result.merged      # disjoint spans to mask (after refiners)
+    result.spans       # raw detector output (before refiners)
     result.blocked     # a critical detector failed: do NOT send
     result.degraded    # any detector did not complete: send only with a visible warning
     result.uncovered_labels   # labels nobody checked this time (e.g. names while Tier 2 is down)
+    result.refiner_reports    # what each refiner did, including a fallback
 
 Fail-closed rules:
   * A detector that raises, times out, returns non-Span objects or out-of-bounds offsets is
     reported (never silently ignored) and its spans are dropped, since its offsets can't be trusted.
   * A failed CRITICAL detector sets `blocked`. A failed non-critical one sets `degraded`.
+  * Refiners run after the merge, in order. They may only SUPPRESS model-only FAKER spans; they
+    can never add, move, widen or relabel a span, and a span backed by VALIDATED/CONTEXT evidence
+    or routed to REDACT/BLOCK is untouchable. A refiner that raises, times out or returns anything
+    outside that contract is ignored and the pre-refiner spans survive. Refiner failure therefore
+    never blocks or degrades a request: keeping a span is the safe direction.
   * Reports carry only the exception CLASS name, never its message, so user text that a
     library echoes into an error can't leak into logs or API responses.
 
 Limitation (Python threads): a timed-out call cannot be killed. It is abandoned, and the
-pipeline refuses to start another call to that detector until the old one finishes, so a hung
-model can't pile up threads. Run models that can hang in a subprocess if you need hard kills.
+pipeline refuses to start another call to that detector/refiner until the old one finishes, so a
+hung model can't pile up threads. Run models that can hang in a subprocess if you need hard kills.
 """
 from __future__ import annotations
 
@@ -31,7 +40,8 @@ from enum import Enum
 from typing import Any, Optional, Protocol, Sequence, runtime_checkable
 
 from .merge import MergedSpan, MergeEngine
-from .span import Span
+from .policy import Action
+from .span import Evidence, Span
 
 
 @runtime_checkable
@@ -59,6 +69,37 @@ class UnavailableDetector:
 
     def scan(self, text: str) -> Sequence[Span]:
         raise DetectorUnavailable(self.name)
+
+
+@runtime_checkable
+class Refiner(Protocol):
+    """Post-merge filter. It may only suppress spans; it never creates or edits one.
+
+    `spans` are disjoint `MergedSpan`s (already policy-routed). Return a `RefinerResult`
+    naming the input spans to drop. Any other return type, an unknown span, a duplicate, a
+    span with VALIDATED/CONTEXT evidence, or a span routed to REDACT/BLOCK makes the whole
+    result invalid; the pipeline then keeps every span it had before this refiner ran.
+    """
+
+    @property
+    def name(self) -> str: ...
+
+    def refine(self, text: str, spans: Sequence[MergedSpan]) -> "RefinerResult": ...
+
+
+class RefinerUnavailable(Exception):
+    pass
+
+
+class UnavailableRefiner:
+    """Placeholder for a refiner whose model isn't loaded (e.g. Tier 3 while warming up)."""
+    available = False
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def refine(self, text: str, spans: Sequence[MergedSpan]) -> "RefinerResult":
+        raise RefinerUnavailable(self.name)
 
 
 class Status(str, Enum):
@@ -96,11 +137,46 @@ class DetectorReport:
 
 
 @dataclass(frozen=True, slots=True)
+class RefinerResult:
+    """What a refiner decided. `suppressed` must be a subset of the spans it was given.
+
+    Naming a span that is not model-only FAKER evidence, or naming the same span twice, makes
+    the result invalid. There is deliberately no way to add, move or relabel a span: refinement
+    can only make the output more precise, never widen or invent coverage.
+    """
+    suppressed: tuple[MergedSpan, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RefinerSpec:
+    refiner: Refiner
+    timeout_s: float = 1.0       # base budget
+    per_kchar_s: float = 0.0     # extra budget per 1000 characters
+    max_s: Optional[float] = None        # cap for interactive requests (None = no cap)
+    file_max_s: Optional[float] = None   # cap for file batches (falls back to max_s)
+
+    def budget(self, n_chars: int, mode: str = "interactive") -> float:
+        b = self.timeout_s + self.per_kchar_s * n_chars / 1000.0
+        cap = (self.file_max_s if mode == "file" and self.file_max_s is not None else self.max_s)
+        return min(b, cap) if cap is not None else b
+
+
+@dataclass(frozen=True, slots=True)
+class RefinerReport:
+    name: str
+    status: Status
+    elapsed_ms: float
+    suppressed: int               # spans actually removed by this refiner
+    error: Optional[str] = None   # exception class name only
+
+
+@dataclass(frozen=True, slots=True)
 class DetectionResult:
-    spans: tuple[Span, ...]            # raw spans from detectors that completed
-    merged: tuple[MergedSpan, ...]     # disjoint spans to mask
+    spans: tuple[Span, ...]            # raw spans from detectors that completed (pre-refiner)
+    merged: tuple[MergedSpan, ...]     # disjoint spans to mask (post-refiner)
     reports: tuple[DetectorReport, ...]
     elapsed_ms: float
+    refiner_reports: tuple[RefinerReport, ...] = ()
 
     @property
     def degraded(self) -> bool:
@@ -119,25 +195,37 @@ class DetectionResult:
         every = frozenset(l for r in self.reports for l in r.labels)
         return every - self.covered_labels
 
+    @property
+    def suppressed_spans(self) -> int:
+        """How many merged spans refiners removed. Detector coverage is unaffected."""
+        return sum(r.suppressed for r in self.refiner_reports)
+
     def __repr__(self) -> str:   # never expose text
-        return (f"DetectionResult(merged={len(self.merged)}, degraded={self.degraded}, "
-                f"blocked={self.blocked}, elapsed_ms={self.elapsed_ms:.1f})")
+        return (f"DetectionResult(merged={len(self.merged)}, suppressed={self.suppressed_spans}, "
+                f"degraded={self.degraded}, blocked={self.blocked}, "
+                f"elapsed_ms={self.elapsed_ms:.1f})")
 
 
 class DetectionPipeline:
     def __init__(self, detectors: Sequence[DetectorSpec], merge: Optional[MergeEngine] = None,
-                 *, max_text_len: int = 2_000_000, max_workers: Optional[int] = None) -> None:
+                 *, refiners: Sequence[RefinerSpec] = (),
+                 max_text_len: int = 2_000_000, max_workers: Optional[int] = None) -> None:
         if not detectors:
             raise ValueError("at least one detector is required")
         names = [d.detector.name for d in detectors]
         if len(set(names)) != len(names):
             raise ValueError("detector names must be unique")
+        refiner_names = [r.refiner.name for r in refiners]
+        if len(set(refiner_names)) != len(refiner_names):
+            raise ValueError("refiner names must be unique")
         self._specs = tuple(detectors)
+        self._refiners = tuple(refiners)
         self._merge = merge or MergeEngine()
         self._max_len = max_text_len
         self._pool = ThreadPoolExecutor(max_workers=max_workers or max(8, 2 * len(detectors)),
                                         thread_name_prefix="detect")
-        self._abandoned: dict[str, Future] = {}   # timed-out calls that are still running
+        # Timed-out calls that are still running, keyed by ("detector"|"refiner", name).
+        self._abandoned: dict[tuple[str, str], Future] = {}
         self._lock = threading.Lock()
 
     def set_policy(self, policy) -> None:
@@ -166,11 +254,11 @@ class DetectionPipeline:
                 reports[det.name] = self._report(spec, Status.UNAVAILABLE, 0.0, 0, avail_err)
                 continue
             with self._lock:
-                stuck = self._abandoned.get(det.name)
+                stuck = self._abandoned.get(("detector", det.name))
                 if stuck is not None and not stuck.done():
                     reports[det.name] = self._report(spec, Status.TIMEOUT, 0.0, 0, "StillBusy")
                     continue
-                self._abandoned.pop(det.name, None)
+                self._abandoned.pop(("detector", det.name), None)
                 started_at = time.perf_counter()
                 budget = spec.budget(len(text), mode)
                 if getattr(det, "supports_deadline", False):
@@ -191,7 +279,7 @@ class DetectionPipeline:
             except FutureTimeout:
                 if not fut.cancel():                      # already running: remember it as stuck
                     with self._lock:
-                        self._abandoned[name] = fut
+                        self._abandoned[("detector", name)] = fut
                 reports[name] = self._report(spec, Status.TIMEOUT, (time.perf_counter() - started) * 1e3, 0, "Timeout")
                 continue
             except Exception as exc:   # noqa: BLE001 - any detector failure must be contained
@@ -207,12 +295,113 @@ class DetectionPipeline:
             reports[name] = self._report(spec, Status.OK, elapsed, len(out), None)
 
         merged = self._merge.merge(spans, text)
+        refiner_reports: tuple[RefinerReport, ...] = ()
+        # A blocked request is never masked, so spending a model call on refinement would only
+        # add latency. The block itself is still reported unchanged.
+        blocked = any(r.status is not Status.OK and r.critical for r in reports.values())
+        if self._refiners and not blocked:
+            merged, refiner_reports = self._refine(text, merged, mode)
+
         return DetectionResult(
             spans=tuple(spans),
             merged=tuple(merged),
             reports=tuple(reports[s.detector.name] for s in self._specs),
             elapsed_ms=(time.perf_counter() - t0) * 1e3,
+            refiner_reports=refiner_reports,
         )
+
+    def _refine(self, text: str, merged: Sequence[MergedSpan],
+                mode: str) -> tuple[list[MergedSpan], tuple[RefinerReport, ...]]:
+        """Run refiners in order; each sees the spans the previous one kept.
+
+        Any failure keeps the spans from before that refiner. A refiner never blocks or
+        degrades the request: keeping a span is always the safe fallback.
+        """
+        current = list(merged)
+        reports: list[RefinerReport] = []
+
+        for spec in self._refiners:
+            ref = spec.refiner
+            try:
+                available = bool(getattr(ref, "available", True))
+                avail_err = "RefinerUnavailable" if available else (
+                    str(getattr(ref, "unavailable_reason", None) or "RefinerUnavailable")[:60])
+            except Exception as exc:   # noqa: BLE001 - a broken availability probe must not crash
+                available, avail_err = False, type(exc).__name__
+            if not available:
+                reports.append(RefinerReport(ref.name, Status.UNAVAILABLE, 0.0, 0, avail_err))
+                continue
+
+            key = ("refiner", ref.name)
+            with self._lock:
+                stuck = self._abandoned.get(key)
+                if stuck is not None and not stuck.done():
+                    reports.append(RefinerReport(ref.name, Status.TIMEOUT, 0.0, 0, "StillBusy"))
+                    continue
+                self._abandoned.pop(key, None)
+                started_at = time.perf_counter()
+                budget = spec.budget(len(text), mode)
+                if getattr(ref, "supports_deadline", False):
+                    refine_with_deadline: Any = ref.refine
+                    fut = self._pool.submit(
+                        functools.partial(refine_with_deadline, text, tuple(current),
+                                          deadline=started_at + budget)
+                    )
+                else:
+                    fut = self._pool.submit(ref.refine, text, tuple(current))
+
+            try:
+                out = fut.result(timeout=max(0.0, started_at + budget - time.perf_counter()))
+            except FutureTimeout:
+                if not fut.cancel():                      # already running: remember it as stuck
+                    with self._lock:
+                        self._abandoned[key] = fut
+                reports.append(RefinerReport(ref.name, Status.TIMEOUT,
+                                             (time.perf_counter() - started_at) * 1e3, 0, "Timeout"))
+                continue
+            except Exception as exc:   # noqa: BLE001 - any refiner failure must be contained
+                reports.append(RefinerReport(ref.name, Status.FAILED,
+                                             (time.perf_counter() - started_at) * 1e3, 0,
+                                             type(exc).__name__))
+                continue
+
+            elapsed = (time.perf_counter() - started_at) * 1e3
+            ok, why, kept = self._validate_refinement(out, current)
+            if not ok:
+                reports.append(RefinerReport(ref.name, Status.INVALID_OUTPUT, elapsed, 0, why))
+                continue
+            removed = len(current) - len(kept)
+            current = kept
+            reports.append(RefinerReport(ref.name, Status.OK, elapsed, removed, None))
+
+        return current, tuple(reports)
+
+    @staticmethod
+    def _validate_refinement(out: object, spans: Sequence[MergedSpan]
+                             ) -> tuple[bool, str, list[MergedSpan]]:
+        """Accept only suppressions of model-only FAKER spans that were actually in the input."""
+        if not isinstance(out, RefinerResult):
+            return False, "NotARefinerResult", list(spans)
+        try:
+            suppressed = list(out.suppressed)
+        except TypeError:
+            return False, "NotIterable", list(spans)
+
+        allowed = set(spans)
+        seen: set[MergedSpan] = set()
+        for sp in suppressed:
+            if not isinstance(sp, MergedSpan):
+                return False, "NotAMergedSpan", list(spans)
+            if sp not in allowed:
+                return False, "UnknownSpan", list(spans)
+            if sp in seen:
+                return False, "DuplicateSuppression", list(spans)
+            if sp.evidence is not Evidence.MODEL:
+                return False, "NotModelEvidence", list(spans)
+            if sp.action is not Action.FAKER:
+                return False, "CriticalSpan", list(spans)
+            seen.add(sp)
+        return True, "", [sp for sp in spans if sp not in seen]
 
     @staticmethod
     def _validate(out: object, n: int) -> tuple[bool, str]:

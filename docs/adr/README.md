@@ -63,4 +63,4 @@ The options we rejected and why. One short paragraph each is enough.
 
 | ADR | Title | Status |
 | --- | --- | --- |
-| — | No decisions recorded yet | — |
+| [0001](0001-refiner-contract.md) | Tier 3 is a post-merge, suppression-only refiner | accepted |

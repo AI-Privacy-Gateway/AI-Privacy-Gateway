@@ -1,8 +1,11 @@
 """The unified detector output contract.
 
-Every detector (Tier 1 regex, Tier 2 GLiNER, Tier 3 SpanMarker, tenant rules)
-emits `Span` objects and nothing else. Offsets are half-open character
-offsets, [start, end), into the exact text string that was scanned.
+Every detector (Tier 1 regex, Tier 2 GLiNER, tenant rules) emits `Span` objects
+and nothing else. Offsets are half-open character offsets, [start, end), into
+the exact text string that was scanned.
+
+Tier 3 is not a detector: it is a post-merge `Refiner` (see detection.py) that
+can only suppress model-only spans, never emit new ones.
 """
 from __future__ import annotations
 

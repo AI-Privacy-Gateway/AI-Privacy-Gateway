@@ -358,7 +358,7 @@ packages/dlp_core/                     ← DETECTION ENGINE (shared Python packa
 ├── merge.py                           # MergeEngine (unions overlaps, strictest action wins)
 ├── masker.py                          # OffsetMasker (offset-based, no str.replace) + Demasker
 ├── vault.py                           # InMemoryVault (Fernet-encrypted, HMAC-keyed, thread-safe)
-├── detection.py                       # DetectionPipeline (parallel tiers, timeouts, degraded reporting)
+├── detection.py                       # DetectionPipeline (parallel tiers, refiners, timeouts, degraded reporting)
 ├── residual_scanner.py                # Independent last-gate (checksums only, fail-closed)
 ├── keystore.py                        # OS credential store for the vault keys (file fallback)
 ├── segments.py                        # SegmentMasker (per-segment offset edits for files)
@@ -605,6 +605,15 @@ result.uncovered_labels # labels nobody checked (e.g. PERSON while Tier 2 is dow
 - Timeout → detector abandoned, reported as `TIMEOUT`
 - Exception → only class name in report (no user text in error messages)
 - Stuck detector → remembered, prevents thread pile-up
+
+### Refiners (`RefinerSpec`)
+
+Tier 3 is a post-merge **refiner**, not a detector. Refiners run in order after the merge and may
+only suppress spans whose evidence is `MODEL` and whose policy action is `FAKER`; validated or
+context-backed spans and `REDACT`/`BLOCK` spans are untouchable. They can never add, move, widen
+or relabel a span. Invalid output, a timeout or an exception keeps the pre-refiner spans, so a
+broken refiner can only leave more PII masked — it cannot make a request less safe.
+`result.refiner_reports` records status, elapsed time and suppression count per refiner.
 
 ### MergeEngine (`dlp_core/merge.py`)
 
@@ -1773,7 +1782,7 @@ AI_Privacy_Gateway/
 │       ├── masker.py            # OffsetMasker (offset-based, no str.replace) + Demasker
 │       ├── vault.py             # Vault (Fernet-sealed, HMAC-keyed); PersistentVault = encrypted SQLite
 │       ├── keystore.py          # OS credential store for the vault keys (file fallback)
-│       ├── detection.py         # DetectionPipeline (parallel tiers, timeouts, degraded)
+│       ├── detection.py         # DetectionPipeline (parallel tiers, refiners, timeouts, degraded)
 │       ├── segments.py          # SegmentMasker (per-segment offset edits for files)
 │       ├── residual_scanner.py # Independent last-gate (checksums only, fail-closed)
 │       ├── tier1/               # Deterministic (regex + validators) — 24 entity types
