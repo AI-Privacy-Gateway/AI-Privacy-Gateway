@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
+# Create every virtualenv and install every dependency in the repo. Safe to re-run.
 set -euo pipefail
-echo "Setting up local-backend..."
-(cd local-backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt)
 
-echo "Setting up cloud-backend..."
-(cd cloud-backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt)
+for svc in local-backend cloud-backend; do
+  echo "Setting up $svc..."
+  (cd "$svc" && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt)
+done
 
-echo "Setting up dashboard..."
-(cd dashboard && npm install)
+for web in dashboard extension website; do
+  echo "Setting up $web..."
+  (cd "$web" && npm install)
+done
 
-echo "Setting up extension..."
-(cd extension && npm install)
-
-echo "Done. Copy .env.example to .env and adjust as needed."
+echo "Done."
+echo "  dashboard: copy dashboard/.env.example to dashboard/.env to point at a non-default backend."
+echo "  backends:  configuration is via environment variables (see each component's README)."
+echo "  tests:     scripts/run_all_tests.sh"
