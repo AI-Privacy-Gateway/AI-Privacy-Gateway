@@ -17,7 +17,10 @@ a log field or an error message:
 - prompt text, file content, OCR text, document metadata values;
 - real PII or surrogate values;
 - vault values, vault keys or fake↔real mappings;
-- `conversation_id`, `endpoint_token`, API keys or install tokens;
+- `conversation_id` in generic application logs, metrics and spans (the dedicated
+  `privacy_gateway.audit` routing/demask records may carry it for correlation — they are
+  metadata-only audit records, not general logs);
+- `endpoint_token`, API keys or install tokens;
 - exception messages that may echo any of the above.
 
 Log and record the exception **class** only (`TimeoutError`, `VaultCapacityError`, …). A label

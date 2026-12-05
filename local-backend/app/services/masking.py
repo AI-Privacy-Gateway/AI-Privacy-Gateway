@@ -96,7 +96,8 @@ def mask_text(text: str, conversation_id: str, strict: Optional[bool] = None, *,
             strict=strict_default,
         )
 
-    _log.info("MASK conv=%s spans=%d labels=%s", cid, len(result.merged),
+    # Conversation IDs are not logged; only their presence and aggregate counts are metadata.
+    _log.info("MASK conversation_id_present=%s spans=%d labels=%s", bool(cid), len(result.merged),
               [s.label for s in result.merged][:10])
 
     try:
@@ -109,7 +110,7 @@ def mask_text(text: str, conversation_id: str, strict: Optional[bool] = None, *,
         raise
 
     # Vault entry count only: never log surrogate values, real values or the mappings themselves.
-    _log.info("MASK DONE conv=%s vault_now_has=%d entries", cid, len(engine._vault.items(cid)))
+    _log.info("MASK DONE vault_now_has=%d entries", len(engine._vault.items(cid)))
 
     leaks = tuple(engine.residual_scan(masked.masked_text))
     resolved_strict = engine.STRICT_DEFAULT if strict is None else strict
