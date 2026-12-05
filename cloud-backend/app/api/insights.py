@@ -1,0 +1,148 @@
+"""Audit insights routes (F5) — mounted only when CLOUD_INSIGHTS_ENABLED is on.
+
+All routes require the admin API key and filter by the key's organization. They expose stored
+metadata only: anomaly scores, weekly summaries, and aggregate query results. There is no route
+that returns an audit event's content, and `audit_events_v` omits `conversation_id`.
+
+The scaffold returns stored rows (empty until F5 writes them) and reports 503 for operations
+that need the not-yet-implemented agent or query service.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
+
+from app.agents import AgentUnavailable, AuditInsightsAgent, SummarizeWeekInput
+from app.auth import require_org
+from app.db import AnomalyScore, Organization, WeeklySummary, get_db
+from app.services.audit_query import AuditQuery, AuditQueryUnavailable, query_audit_metadata
+from app.timeutils import utc_z
+
+router = APIRouter(prefix="/api/insights", tags=["insights"])
+
+
+class AgentStatus(BaseModel):
+    feature: str
+    enabled: bool
+    available: bool
+    implemented: bool
+    reason: Optional[str]
+    tools: list[str]
+
+
+class WeeklySummaryResponse(BaseModel):
+    id: int
+    org_id: int
+    week_start: date
+    metrics: dict
+    narrative: Optional[str]
+    created_at: datetime
+
+    @field_serializer("created_at")
+    def _utc(self, value: datetime) -> str:
+        return utc_z(value)
+
+
+class AnomalyResponse(BaseModel):
+    id: int
+    org_id: int
+    window_start: datetime
+    window_end: datetime
+    score: float
+    reason_code: str
+    created_at: datetime
+
+    @field_serializer("window_start", "window_end", "created_at")
+    def _utc(self, value: datetime) -> str:
+        return utc_z(value)
+
+
+class AuditBucketResponse(BaseModel):
+    event_type: str
+    events: int
+    entities: int
+    p95_latency_ms: Optional[int] = None
+    window_start: Optional[datetime] = None
+
+
+class AuditQueryRequest(BaseModel):
+    """Bounded filters for the aggregate query. No free-form SQL or text field."""
+
+    model_config = ConfigDict(extra="forbid")
+    hours: int = Field(24, ge=1, le=720)
+    event_type: Optional[str] = Field(None, pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    entity_type: Optional[str] = Field(None, pattern=r"^[A-Z][A-Z0-9_]{0,63}$")
+
+
+def _status() -> AgentStatus:
+    agent = AuditInsightsAgent()
+    reason = "missing_api_key" if not agent.available else "not_implemented"
+    return AgentStatus(
+        feature="insights",
+        enabled=True,
+        available=agent.available,
+        implemented=False,
+        reason=reason,
+        tools=[tool.name for tool in agent.tools],
+    )
+
+
+@router.get("/status", response_model=AgentStatus)
+def insights_status(org: Organization = Depends(require_org)):
+    """Report whether the insights agent is configured. Never returns the API key."""
+    return _status()
+
+
+@router.get("/weekly", response_model=list[WeeklySummaryResponse])
+def list_weekly(limit: int = Query(52, ge=1, le=520),
+                org: Organization = Depends(require_org), db=Depends(get_db)):
+    """List this organization's stored weekly summaries, newest first."""
+    return (db.query(WeeklySummary)
+            .filter(WeeklySummary.org_id == org.id)
+            .order_by(WeeklySummary.week_start.desc())
+            .limit(limit)
+            .all())
+
+
+@router.get("/anomalies", response_model=list[AnomalyResponse])
+def list_anomalies(limit: int = Query(100, ge=1, le=1000),
+                   org: Organization = Depends(require_org), db=Depends(get_db)):
+    """List this organization's stored anomaly scores, newest window first."""
+    return (db.query(AnomalyScore)
+            .filter(AnomalyScore.org_id == org.id)
+            .order_by(AnomalyScore.window_start.desc())
+            .limit(limit)
+            .all())
+
+
+@router.post("/query", response_model=list[AuditBucketResponse])
+def query_metadata(body: AuditQueryRequest,
+                   org: Organization = Depends(require_org)):
+    """Run a bounded aggregate query over `audit_events_v` (F5).
+
+    The scaffold validates the filters and reports 503; it never falls back to a raw table query.
+    """
+    query = AuditQuery(hours=body.hours, event_type=body.event_type,
+                       entity_type=body.entity_type)
+    try:
+        return query_audit_metadata(org.id, query)
+    except AuditQueryUnavailable as exc:
+        raise HTTPException(status_code=503,
+                            detail=f"audit query unavailable: {exc.args[0]}") from None
+
+
+@router.post("/summarize")
+def summarize_week(body: SummarizeWeekInput, org: Organization = Depends(require_org)):
+    """Ask the insights agent for a weekly summary. The scaffold stores and returns nothing."""
+    try:
+        AuditInsightsAgent().summarize(body)
+    except AgentUnavailable as exc:
+        raise HTTPException(status_code=503,
+                            detail=f"insights unavailable: {exc.args[0]}") from None
+    raise HTTPException(status_code=501, detail="weekly summary persistence is not implemented")
+
+
+__all__ = ["router"]
