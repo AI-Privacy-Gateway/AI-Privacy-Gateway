@@ -15,6 +15,23 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
     monkeypatch.setenv("CLOUD_ADMIN_API_KEY", KEY_A)
     monkeypatch.setenv("CLOUD_ENROLL_KEY", ENROLL_A)
+    # Agent routes are opt-in; the default test app must match a default deployment.
+    monkeypatch.delenv("CLOUD_COPILOT_ENABLED", raising=False)
+    monkeypatch.delenv("CLOUD_INSIGHTS_ENABLED", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from app.main import create_app
+    with TestClient(create_app()) as c:
+        yield c
+
+
+@pytest.fixture
+def agent_client(client, monkeypatch):
+    """The same app/database with both agent flags on, for route-level tests.
+
+    The base `client` fixture is kept open so DATABASE_URL and the default org stay seeded.
+    """
+    monkeypatch.setenv("CLOUD_COPILOT_ENABLED", "1")
+    monkeypatch.setenv("CLOUD_INSIGHTS_ENABLED", "1")
     from app.main import create_app
     with TestClient(create_app()) as c:
         yield c
