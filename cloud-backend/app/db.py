@@ -10,8 +10,8 @@ import secrets
 import sys
 import threading
 from sqlalchemy import (
-    create_engine, Column, Integer, String, Text, DateTime, Boolean,
-    ForeignKey, JSON, func, Index,
+    create_engine, Column, Date, DateTime, Boolean, Float, ForeignKey, Index, Integer, JSON,
+    String, Text, func,
 )
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
@@ -143,6 +143,61 @@ def log_admin_action(db, org, action: str, target: str = "") -> None:
     db.add(AdminAction(org_id=org.id, action=action, target=target[:128]))
 
 
+# === Agentic admin (F4/F5) ===
+# These tables hold decisions and scores, never prompt content, model transcripts or entity
+# values. `copilot_proposals` is a review queue: applying a proposal still goes through the
+# normal policy API and its admin-key check.
+
+class CopilotProposal(Base):
+    """A proposed policy change awaiting an admin decision. Metadata only."""
+    __tablename__ = "copilot_proposals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    entity_type = Column(String(64), nullable=False)
+    current_action = Column(String(32))                # None when the policy did not exist
+    proposed_action = Column(String(32), nullable=False)
+    status = Column(String(16), nullable=False, default="proposed")  # proposed|applied|rejected
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+
+
+class AnomalyScore(Base):
+    """One scored audit window. `reason_code` is a fixed vocabulary, not free text."""
+    __tablename__ = "anomaly_scores"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    window_start = Column(DateTime, nullable=False)
+    window_end = Column(DateTime, nullable=False)
+    score = Column(Float, nullable=False)
+    reason_code = Column(String(64), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+
+
+class WeeklySummary(Base):
+    """A generated weekly summary of aggregate audit metadata, one row per org/week."""
+    __tablename__ = "weekly_summaries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    week_start = Column(Date, nullable=False)
+    metrics = Column(JSON, nullable=False)             # counts only: event/entity types, latency
+    narrative = Column(Text)                           # model-written text derived from metrics
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (Index("uq_weekly_summaries_org_week", "org_id", "week_start", unique=True),)
+
+
+#: Read-only view for the insights agent. It deliberately omits `conversation_id` so an
+#: aggregate query cannot group by a request identifier. Keep this definition in sync with
+#: alembic/versions/0004_agentic_admin.py (migrations are self-contained).
+AUDIT_EVENTS_VIEW_SQL = (
+    "CREATE VIEW audit_events_v AS "
+    "SELECT id, org_id, endpoint_id, event_type, entity_types, entity_count, latency_ms, timestamp "
+    "FROM audit_events"
+)
+
+
 # === Database setup ===
 
 DEFAULT_DB_URL = "sqlite:///./cloud_backend.db"
@@ -227,6 +282,10 @@ def _migrate(engine) -> None:
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_policies_org_entity ON policies (org_id, entity_type)"))
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS ix_audit_events_org_ts ON audit_events (org_id, timestamp)"))
+        # SQLite dev/test databases get the read-only agent view too. PostgreSQL creates it in
+        # migration 0004; `create_all` only knows tables, not views.
+        conn.execute(text(AUDIT_EVENTS_VIEW_SQL.replace(
+            "CREATE VIEW", "CREATE VIEW IF NOT EXISTS", 1)))
 
 
 def get_session(engine):
