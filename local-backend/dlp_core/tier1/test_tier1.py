@@ -5,7 +5,6 @@ import pytest
 
 from dlp_core import Action, Demasker, Evidence, FernetSealer, InMemoryVault, MergeEngine, OffsetMasker, Span
 from dlp_core.tier1 import PatternRecognizer, Tier1Config, Tier1Engine
-from dlp_core.tier1 import patterns as P
 from dlp_core.tier1 import validators as V
 
 ENGINE = Tier1Engine()
@@ -285,3 +284,19 @@ def test_end_to_end_pipeline():
     restored, cnt = Demasker(vault).restore(res.masked_text, "c")
     assert "jane@acme.com" in restored and "+14155551234" in restored and cnt >= 2
     assert all(m.action in (Action.REDACT, Action.FAKER) for m in merged)
+
+
+@pytest.mark.parametrize("t,expect", [
+    ("mailto:a@b.com", ["a@b.com"]), ("email:john.doe@example.com", ["john.doe@example.com"]),
+    ("see https://x.com/users/a@b.com/profile", ["a@b.com"]), ("?email=a@b.com&x=1", ["a@b.com"]),
+])
+def test_email_after_colon_slash_or_equals_is_detected(t, expect):
+    """An address after :, / or = is still an EMAIL (and not swallowed by the URL/conn rules)."""
+    assert [v for l, v in found(t) if l == "EMAIL"] == expect
+
+
+@pytest.mark.parametrize("t", ["postgresql://user:IJyQdYDNBuwI@db.internal:27017/mydb",
+                                "https://admin@host.example.com/x", "ftp://u:p4ss@files.example.org/"])
+def test_url_userinfo_is_not_an_email(t):
+    """Credentials in a URL's userinfo are CONNECTION_STRING/URL, never a stray EMAIL."""
+    assert "EMAIL" not in labels(t)
