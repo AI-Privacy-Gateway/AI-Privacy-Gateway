@@ -24,6 +24,7 @@ AUTH = {"Authorization": f"Bearer {get_install_token()}"}
 
 RESPONSE_FIELDS = {
     "masked_text",
+    "suggested_rewrite",
     "entities_found",
     "entity_types",
     "leaks",
@@ -64,6 +65,7 @@ def test_success_response_and_mask_event(monkeypatch, events):
     body = res.json()
     assert set(body) == RESPONSE_FIELDS
     assert body["masked_text"] == "card [REDACTED:CREDIT_CARD]"
+    assert body["suggested_rewrite"] is None
     assert body["entities_found"] == 1
     assert body["entity_types"] == ["CREDIT_CARD"]
     assert body["leaks"] == []
