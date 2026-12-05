@@ -12,13 +12,14 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Optional
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_serializer
 
 from app.auth import Caller, require_org, require_org_or_endpoint
 from app.db import Organization, Policy, PolicyChange, get_db, log_admin_action, log_policy_change
+from app.timeutils import utc_z
 
 router = APIRouter(prefix="/api/policies", tags=["policies"])
 
@@ -82,7 +83,7 @@ class PolicyChangeInfo(BaseModel):
 
     @field_serializer("changed_at")
     def _utc(self, v: datetime) -> str:
-        return (v if v.tzinfo else v.replace(tzinfo=timezone.utc)).isoformat().replace("+00:00", "Z")
+        return utc_z(v)
 
 
 @router.get("/history", response_model=list[PolicyChangeInfo])
@@ -98,11 +99,6 @@ def policy_history(limit: int = Query(100, ge=1, le=1000), org: Organization = D
 def export_policies(caller: Caller = Depends(require_org_or_endpoint), db=Depends(get_db)):
     """All policies as a routing table: {"PERSON": "faker", "CREDIT_CARD": "redact", ...}.
     Devices read this with their endpoint token (the only policy route they can use)."""
-    return _export(db, caller.org)
-
-
-@router.get("/export/all", include_in_schema=False)
-def export_policies_legacy(caller: Caller = Depends(require_org_or_endpoint), db=Depends(get_db)):
     return _export(db, caller.org)
 
 

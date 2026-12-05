@@ -14,9 +14,8 @@ from typing import Optional
 
 from fastapi import Depends, Header, HTTPException
 
-from datetime import datetime
-
 from app.db import Endpoint, Organization, get_db, hash_api_key
+from app.timeutils import utcnow
 
 
 def _extract_key(x_api_key: Optional[str], authorization: Optional[str]) -> Optional[str]:
@@ -28,6 +27,22 @@ def _extract_key(x_api_key: Optional[str], authorization: Optional[str]) -> Opti
     return None
 
 
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(status_code=401, detail=detail, headers={"WWW-Authenticate": "Bearer"})
+
+
+def _lookup_active(model, column, raw_key: str, invalid_detail: str, db):
+    """The one credential check every caller shares: hash the presented key, look the
+    row up by that digest, 401 if there is no live row. Never queries by the raw key."""
+    row = (db.query(model)
+           .filter(column == hash_api_key(raw_key.strip()),
+                   model.is_active.is_(True))
+           .first())
+    if row is None:
+        raise _unauthorized(invalid_detail)
+    return row
+
+
 def require_org(
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     authorization: Optional[str] = Header(None),
@@ -35,21 +50,8 @@ def require_org(
 ) -> Organization:
     key = _extract_key(x_api_key, authorization)
     if key is None:
-        raise HTTPException(status_code=401, detail="Missing API key (X-API-Key header)",
-                            headers={"WWW-Authenticate": "Bearer"})
-    org = (
-        db.query(Organization)
-        .filter(Organization.api_key == hash_api_key(key), Organization.is_active.is_(True))
-        .first()
-    )
-    if org is None:
-        raise HTTPException(status_code=401, detail="Invalid API key",
-                            headers={"WWW-Authenticate": "Bearer"})
-    return org
-
-
-def _unauthorized(detail: str) -> HTTPException:
-    return HTTPException(status_code=401, detail=detail, headers={"WWW-Authenticate": "Bearer"})
+        raise _unauthorized("Missing API key (X-API-Key header)")
+    return _lookup_active(Organization, Organization.api_key, key, "Invalid API key", db)
 
 
 def require_enroll_org(
@@ -59,12 +61,8 @@ def require_enroll_org(
     """ENROLLMENT key: can only register a new endpoint. Cannot read policies or audit events."""
     if not x_enroll_key or not x_enroll_key.strip():
         raise _unauthorized("Missing enrollment key (X-Enroll-Key header)")
-    org = (db.query(Organization)
-           .filter(Organization.enroll_key == hash_api_key(x_enroll_key.strip()),
-                   Organization.is_active.is_(True)).first())
-    if org is None:
-        raise _unauthorized("Invalid enrollment key")
-    return org
+    return _lookup_active(Organization, Organization.enroll_key, x_enroll_key,
+                          "Invalid enrollment key", db)
 
 
 def require_endpoint(
@@ -74,12 +72,11 @@ def require_endpoint(
     """ENDPOINT token (one per device): heartbeat, write audit events, read the policy snapshot."""
     if not x_endpoint_token or not x_endpoint_token.strip():
         raise _unauthorized("Missing endpoint token (X-Endpoint-Token header)")
-    ep = (db.query(Endpoint)
-          .filter(Endpoint.token_hash == hash_api_key(x_endpoint_token.strip()),
-                  Endpoint.is_active.is_(True)).first())
-    if ep is None or not ep.organization.is_active:
+    ep = _lookup_active(Endpoint, Endpoint.token_hash, x_endpoint_token,
+                        "Invalid endpoint token", db)
+    if not ep.organization.is_active:
         raise _unauthorized("Invalid endpoint token")
-    ep.last_seen = datetime.utcnow()
+    ep.last_seen = utcnow()
     db.commit()
     return ep
 

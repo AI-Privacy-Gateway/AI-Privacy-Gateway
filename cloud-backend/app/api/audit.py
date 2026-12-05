@@ -12,15 +12,18 @@ accepts ONLY the fields below (extra fields are rejected with 422), entity_types
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_serializer, field_validator
 from sqlalchemy import func
 
+from app.timeutils import utcnow
+
 from app.auth import Caller, require_org, require_org_or_endpoint
 from app.db import AuditEvent, Endpoint, Organization, get_db, log_admin_action
+from app.timeutils import utc_z
 
 router = APIRouter(prefix="/api/audit", tags=["audit"])
 
@@ -56,8 +59,7 @@ class AuditEventResponse(BaseModel):
 
     @field_serializer("timestamp")
     def _utc(self, v: datetime) -> str:
-        """Stored as naive UTC; send it WITH a zone so clients don't read it as local time."""
-        return (v if v.tzinfo else v.replace(tzinfo=timezone.utc)).isoformat().replace("+00:00", "Z")
+        return utc_z(v)
 
 
 @router.post("", response_model=AuditEventResponse, status_code=201)
@@ -101,7 +103,7 @@ def list_audit(
     db=Depends(get_db),
 ):
     """List this organization's audit events with optional filters."""
-    since = datetime.utcnow() - timedelta(hours=hours)
+    since = utcnow() - timedelta(hours=hours)
     query = db.query(AuditEvent).filter(
         AuditEvent.org_id == org.id,
         AuditEvent.timestamp >= since,
@@ -116,7 +118,7 @@ def get_stats(hours: int = Query(24, ge=1, le=720),
               org: Organization = Depends(require_org), db=Depends(get_db)):
     """Aggregated statistics for the dashboard (computed in SQL; only the entity-type maps of
     mask events are read back to sum the per-label breakdown)."""
-    since = datetime.utcnow() - timedelta(hours=hours)
+    since = utcnow() - timedelta(hours=hours)
     in_window = (AuditEvent.org_id == org.id, AuditEvent.timestamp >= since)
     mask_only = (*in_window, AuditEvent.event_type == "mask")
 
@@ -147,7 +149,7 @@ def get_timeseries(hours: int = Query(24, ge=1, le=720), bucket: Literal["hour",
                    org: Organization = Depends(require_org), db=Depends(get_db)):
     """Event counts per time bucket and event type, for the activity chart. Buckets with no events
     are filled with zeros so the chart has a continuous axis. Timestamps are UTC ('...Z')."""
-    now = datetime.utcnow()
+    now = utcnow()
     since = now - timedelta(hours=hours)
     if bucket == "day":
         fmt_sqlite, fmt_pg, step = "%Y-%m-%dT00:00:00", "YYYY-MM-DD\"T\"00:00:00", timedelta(days=1)

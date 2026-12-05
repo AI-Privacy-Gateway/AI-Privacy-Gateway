@@ -6,7 +6,6 @@ from conftest import KEY_A, sha256
 PROTECTED = [
     ("GET", "/api/policies", None),
     ("GET", "/api/policies/export", None),
-    ("GET", "/api/policies/export/all", None),
     ("GET", "/api/policies/PERSON", None),
     ("POST", "/api/policies", {"entity_type": "X", "action": "keep"}),
     ("PUT", "/api/policies/1", {"action": "keep"}),

@@ -18,16 +18,17 @@ A leaked endpoint token or enrollment key can't read audit events, edit policies
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 import secrets
 
 from app.auth import require_endpoint, require_enroll_org, require_org
 from app.db import Endpoint, Organization, get_db, hash_api_key, log_admin_action
+from app.timeutils import utcnow
 
 router = APIRouter(prefix="/api/endpoints", tags=["endpoints"])
 
@@ -73,13 +74,6 @@ class EndpointInfo(BaseModel):
     is_active: bool
     created_at: datetime
 
-    @property
-    def is_stale(self) -> bool:
-        """An endpoint is stale if last_seen is older than 5 minutes."""
-        if self.last_seen is None:
-            return True
-        return datetime.utcnow() - self.last_seen > timedelta(minutes=5)
-
 
 STALE_AFTER_S = 300  # 5 minutes — heartbeats expected every 60s
 
@@ -94,7 +88,7 @@ def enroll(body: EnrollRequest, org: Organization = Depends(require_enroll_org),
         hostname=body.hostname,
         token_hash=hash_api_key(token),     # the token itself is returned once and never stored
         version=body.version,
-        last_seen=datetime.utcnow(),
+        last_seen=utcnow(),
         is_active=True,
     )
     db.add(endpoint)

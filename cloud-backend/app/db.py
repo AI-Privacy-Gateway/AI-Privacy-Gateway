@@ -9,12 +9,13 @@ import os
 import secrets
 import sys
 import threading
-from datetime import datetime
 from sqlalchemy import (
     create_engine, Column, Integer, String, Text, DateTime, Boolean,
     ForeignKey, JSON, func, Index,
 )
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
+
+from app.timeutils import utcnow
 
 Base = declarative_base()
 
@@ -32,7 +33,7 @@ class Organization(Base):
     # new endpoints. It is the only credential that has to be put on employee machines.
     enroll_key = Column(String(64), unique=True, index=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     policies = relationship("Policy", back_populates="organization")
     endpoints = relationship("Endpoint", back_populates="organization")
@@ -49,8 +50,8 @@ class Policy(Base):
     action = Column(String(32), nullable=False)       # "faker", "redact", "keep"
     is_default = Column(Boolean, default=False)        # system-wide default?
     version = Column(Integer, default=1)               # bumped on each update
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     organization = relationship("Organization", back_populates="policies")
 
@@ -70,7 +71,7 @@ class Endpoint(Base):
     last_seen = Column(DateTime)                       # last heartbeat
     version = Column(String(32))                       # backend version
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     organization = relationship("Organization", back_populates="endpoints")
 
@@ -87,7 +88,7 @@ class AuditEvent(Base):
     entity_count = Column(Integer, default=0)
     latency_ms = Column(Integer)                      # P95 latency
     conversation_id = Column(String(64))              # for grouping
-    timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    timestamp = Column(DateTime, default=utcnow, index=True)
 
     organization = relationship("Organization", back_populates="audit_events")
 
@@ -104,7 +105,7 @@ class PolicyChange(Base):
     entity_type = Column(String(64), nullable=False)
     old_action = Column(String(32))                    # None when created
     new_action = Column(String(32))                    # None when deleted
-    changed_at = Column(DateTime, default=datetime.utcnow)
+    changed_at = Column(DateTime, default=utcnow)
 
     __table_args__ = (Index("ix_policy_changes_org_ts", "org_id", "changed_at"),)
 
@@ -123,7 +124,7 @@ class TenantConfig(Base):
     tenant_domains = Column(Text, nullable=False, default="[]")    # JSON list of hostnames
     image_policy = Column(String(16), nullable=False, default="default", server_default="default")
     version = Column(Integer, nullable=False, default=1)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
 
 class AdminAction(Base):
@@ -134,7 +135,7 @@ class AdminAction(Base):
     org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     action = Column(String(64), nullable=False)        # e.g. "audit.delete", "policy.update"
     target = Column(String(128))                       # e.g. "event:42"
-    timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    timestamp = Column(DateTime, default=utcnow, index=True)
 
 
 def log_admin_action(db, org, action: str, target: str = "") -> None:
@@ -218,7 +219,7 @@ def _migrate(engine) -> None:
             "SELECT id, enrollment_token FROM endpoints WHERE enrollment_token IS NOT NULL AND token_hash IS NULL")).fetchall()
         for rid, tok in rows:
             conn.execute(text("UPDATE endpoints SET token_hash=:h, enrollment_token=NULL WHERE id=:i"),
-                         {"h": hashlib.sha256(tok.encode()).hexdigest(), "i": rid})
+                         {"h": hash_api_key(tok), "i": rid})
         # One policy per (org, entity type): drop older duplicates (keep the newest), then enforce it.
         conn.execute(text(
             "DELETE FROM policies WHERE id NOT IN (SELECT MAX(id) FROM policies GROUP BY org_id, entity_type)"))
@@ -298,12 +299,11 @@ def seed_defaults(engine):
 
         org = session.query(Organization).order_by(Organization.id.asc()).first()
         if org is None:
-            key = env_key or secrets.token_urlsafe(32)
-            ekey = env_enroll or secrets.token_urlsafe(32)
-            org = Organization(name="Default Organization", api_key=hash_api_key(key), enroll_key=hash_api_key(ekey))
-            session.add(org)
-            session.commit()
-            session.refresh(org)
+            # create_organization does the hashing/commit/refresh AND enforces the key rules
+            # (length, admin != enrollment) that this path used to skip.
+            org, key = create_organization(session, "Default Organization",
+                                           api_key=env_key, enroll_key=env_enroll)
+            ekey = org.enroll_key_plain
             if not env_key:
                 # No key configured: show the generated one ONCE (only its hash is stored).
                 print("\n" + "=" * 70 +
