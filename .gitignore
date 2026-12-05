@@ -5,12 +5,16 @@ __pycache__/
 venv/
 *.egg-info/
 .pytest_cache/
+# Wheels downloaded by hand (gitignore has no trailing comments).
+*.whl
 
 # --- Node ---
 node_modules/
 dist/
 build/
 .vite/
+.next/
+*.tsbuildinfo
 
 # --- Env / secrets ---
 .env
@@ -19,45 +23,29 @@ build/
 *.local
 
 # --- Model artifacts (fetched with scripts/fetch_model.py, not committed) ---
-local-backend/models/*.onnx
-local-backend/models/*.bin
+# The directory must stay trackable so its .gitkeep survives, but nothing inside it does.
+!local-backend/models/
+local-backend/models/*
+!local-backend/models/.gitkeep
 
 # --- Local data / logs (never commit real or synthetic PII checkpoint DBs) ---
-local-backend/**/*.sqlite3
+*.db
+*.sqlite3
 local-backend/**/debug_logs/
-cloud-backend/**/*.sqlite3
 
-# --- Eval reports (generated, not source) ---
+# --- Generated evaluation output (written by dlp_core/eval; never committed) ---
+# The frozen hold-out's generator and its .sha256 are committed; the .jsonl they produce is not,
+# because its synthetic fake secrets trip GitHub push protection. Regenerate with
+# `python -m dlp_core.eval.make_holdout` — dlp_core/test_holdout_frozen.py proves it is unchanged.
 eval/reports/*
-!eval/reports/.gitkeep
+local-backend/eval/
 
 # --- OS / editor ---
 .DS_Store
 .vscode/
 .idea/
-cloud-backend/**/*.db
-cloud-backend/**/*.db
-*.db
-local-backend/eval/eval_set_v2.jsonl
-local-backend/eval/*
-
-local-backend/models/*.onnx
-local-backend/models/*.onnx.data
-
-next/
-# --- Next.js / local DBs ---
-.next/
-website/.next/
-cloud-backend/*.db
-
-# --- Evaluation: source and the hold-out's sha256 are committed (local-backend/dlp_core/eval/holdout_v1.sha256).
-# The hold-out file itself is regenerated deterministically (python -m dlp_core.eval.make_holdout) and checked
-# against that hash: its synthetic fake secrets trip GitHub push protection, so the .jsonl stays untracked. ---
-local-backend/dlp_core/eval/out/
-local-backend/dlp_core/eval/__pycache__/
 
 # --- Secrets: never commit signing keys or certificates ---
 *.pem
 *.key
 *.p12
-local-backend/models/
