@@ -27,7 +27,7 @@ def apply_policies(policies: dict, *, strict: bool = False) -> tuple[int, list[s
         for label, action_str in policies.items():
             act = actions.get(str(action_str).lower())
             canon = P.normalize_label(str(label))
-            if act is None or not canon or (canon in P._IMMUTABLE_CRITICAL_SECRETS and act is Action.KEEP):
+            if act is None or not canon or (canon in P.IMMUTABLE_CRITICAL_SECRETS and act is Action.KEEP):
                 rejected.append(canon or str(label))
         if rejected:
             raise ValueError(", ".join(rejected))

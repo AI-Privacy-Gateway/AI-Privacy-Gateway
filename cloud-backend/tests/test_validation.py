@@ -46,6 +46,18 @@ def test_default_policies_cannot_be_deleted_but_custom_ones_can(client, A):
     assert client.delete(f"/api/policies/{new['id']}", headers=A).status_code == 204
 
 
+def test_critical_secrets_cannot_be_downgraded_including_aliases_and_business_secrets(client, A):
+    # The cloud uses the shared dlp_core set, so the canonical label, its alias and the new
+    # business-secret label are all protected.
+    for entity_type in ("API_KEY", "SSN", "BUSINESS_SECRET"):
+        r = client.post("/api/policies", json={"entity_type": entity_type, "action": "keep"}, headers=A)
+        assert r.status_code == 400, (entity_type, r.text)
+
+    pid = client.get("/api/policies/BUSINESS_SECRET", headers=A).json()["id"]
+    r = client.put(f"/api/policies/{pid}", json={"action": "keep"}, headers=A)
+    assert r.status_code == 400
+
+
 # ── audit: "metadata only" is structural ──
 
 @pytest.mark.parametrize("extra", [{"text": "my SSN is 123"}, {"prompt": "x"}, {"masked_text": "x"}, {"value": "x"},

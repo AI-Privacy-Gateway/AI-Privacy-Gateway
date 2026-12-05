@@ -12,8 +12,8 @@ from app.defaults import CANONICAL_DEFAULT_POLICIES
 
 
 def test_canonical_catalog_size_and_types():
-    # Exactly 40 canonical entities
-    assert len(CANONICAL_DEFAULT_POLICIES) == 40
+    # Exactly 41 canonical entities (the dlp_core contract test enforces the same set)
+    assert len(CANONICAL_DEFAULT_POLICIES) == 41
 
     # No aliases
     for alias in ["SSN", "SECRET", "ACCESS_TOKEN", "CARD_NUMBER"]:

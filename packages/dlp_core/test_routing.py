@@ -38,7 +38,7 @@ def test_identity_pii_is_masked(t):
     "BANK_ACCOUNT_NUMBER", "CRYPTO_WALLET", "US_SSN", "TAX_ID",
     "MEDICAL_RECORD_NUMBER", "HEALTH_INSURANCE_ID", "API_KEY", "AUTH_TOKEN", "JWT",
     "PRIVATE_KEY", "PEM_BLOCK", "CLOUD_SECRET", "CONNECTION_STRING", "PASSWORD",
-    "RECOVERY_CODE", "INTERNAL_URL", "INTERNAL_HOSTNAME",
+    "RECOVERY_CODE", "BUSINESS_SECRET", "INTERNAL_URL", "INTERNAL_HOSTNAME",
 ])
 def test_secrets_and_identifiers_are_redacted(t):
     d = route_entity(ent(t))

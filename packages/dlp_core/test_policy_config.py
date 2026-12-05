@@ -112,6 +112,7 @@ def test_security_prevents_critical_secrets_and_gov_ids_from_being_downgraded_to
         "CONNECTION_STRING", "PASSWORD", "RECOVERY_CODE", "CREDIT_CARD", "CVV",
         "US_SSN", "TAX_ID", "MEDICAL_RECORD_NUMBER", "HEALTH_INSURANCE_ID",
         "GOVERNMENT_ID", "PASSPORT_NUMBER", "DRIVERS_LICENSE_NUMBER",
+        "BUSINESS_SECRET",
     ]
     for ent_type in critical_entities:
         with pytest.raises(PolicyConfigError, match="Security violation"):
@@ -122,6 +123,23 @@ def test_security_prevents_critical_secrets_and_gov_ids_from_being_downgraded_to
 
         # Verify it remained Action.REDACT
         assert route_label(ent_type).action is Action.REDACT
+
+
+def test_critical_secret_set_is_public_and_canonical():
+    from dlp_core.policy import (
+        IMMUTABLE_CRITICAL_SECRETS,
+        _IMMUTABLE_CRITICAL_SECRETS,
+        normalize_label,
+    )
+
+    assert IMMUTABLE_CRITICAL_SECRETS is _IMMUTABLE_CRITICAL_SECRETS   # compatibility alias
+    assert "BUSINESS_SECRET" in IMMUTABLE_CRITICAL_SECRETS
+    assert all(normalize_label(label) == label for label in IMMUTABLE_CRITICAL_SECRETS)
+
+
+def test_alias_of_a_critical_secret_cannot_be_kept():
+    with pytest.raises(PolicyConfigError, match="Security violation"):
+        configure_policy_override("SSN", Action.KEEP)
 
 
 def test_invalid_action_raises_policy_config_error():

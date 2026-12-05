@@ -26,7 +26,7 @@ class ThresholdsError(RuntimeError):
 
 
 def parse_min_scores(raw: object) -> tuple[dict[str, float], list[str]]:
-    from dlp_core.policy import _IMMUTABLE_CRITICAL_SECRETS, normalize_label
+    from dlp_core.policy import IMMUTABLE_CRITICAL_SECRETS, normalize_label
     if isinstance(raw, dict) and isinstance(raw.get("min_scores"), dict):
         raw = raw["min_scores"]
     if not isinstance(raw, dict):
@@ -39,7 +39,7 @@ def parse_min_scores(raw: object) -> tuple[dict[str, float], list[str]]:
         canon = normalize_label(str(label))
         if not canon:
             raise ThresholdsError(f"bad label {label!r}")
-        if canon in _IMMUTABLE_CRITICAL_SECRETS:
+        if canon in IMMUTABLE_CRITICAL_SECRETS:
             ignored.append(canon)
             continue
         out[canon] = float(val)

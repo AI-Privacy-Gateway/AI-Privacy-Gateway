@@ -165,6 +165,9 @@ ROUTING_TABLE: Mapping[str, RoutingEntry] = {
     # left to the fail-closed default so the action is admin-visible and overridable like any other.
     "DATE": RoutingEntry(_R, _MED, _PII),
     "DENY_TERM": RoutingEntry(_R, _HIGH, _CRED),
+    # Business-sensitive content (deal terms, internal project names, unreleased plans).
+    # REDACT + NO_STORE: the value is never needed for demasking, so it must not be retained.
+    "BUSINESS_SECRET": RoutingEntry(_R, _HIGH, _CRED),
 
     # Secrets & credentials -> REDACT + NO_STORE
     "API_KEY": RoutingEntry(_R, _CRIT, _CRED),
@@ -293,13 +296,19 @@ def _make_decision(canonical: str, entry: RoutingEntry, rule: str) -> RoutingDec
 # Active (configurable) routing table. Initialized from default ROUTING_TABLE.
 _ACTIVE_ROUTING_TABLE: dict[str, RoutingEntry] = dict(ROUTING_TABLE)
 
-# Sensitive credential, government, health, and payment labels that cannot be downgraded to KEEP
-_IMMUTABLE_CRITICAL_SECRETS: frozenset[str] = frozenset({
+# Sensitive credential, government, health, payment and business labels that cannot be
+# downgraded to KEEP. This is the single source of truth for the local guard, the threshold
+# loader and the cloud policy API; aliases are resolved with normalize_label() before lookup.
+IMMUTABLE_CRITICAL_SECRETS: frozenset[str] = frozenset({
     "API_KEY", "AUTH_TOKEN", "JWT", "PRIVATE_KEY", "CLOUD_SECRET",
     "CONNECTION_STRING", "PASSWORD", "RECOVERY_CODE", "CREDIT_CARD", "CVV",
     "US_SSN", "TAX_ID", "MEDICAL_RECORD_NUMBER", "HEALTH_INSURANCE_ID",
     "GOVERNMENT_ID", "PASSPORT_NUMBER", "DRIVERS_LICENSE_NUMBER",
+    "BUSINESS_SECRET",
 })
+
+# Backwards-compatible private alias: existing imports keep working, new code uses the public name.
+_IMMUTABLE_CRITICAL_SECRETS = IMMUTABLE_CRITICAL_SECRETS
 
 
 class PolicyConfigError(ValueError):
