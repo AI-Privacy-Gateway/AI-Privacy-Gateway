@@ -1669,7 +1669,23 @@ The event will appear in the dashboard within 2 seconds.
 
 ## Configuration
 
-All configuration is via environment variables:
+All configuration is via environment variables.
+
+### Feature flags (all default off)
+
+Every new capability is registered in `packages/dlp_core/features.py` and ships disabled. Set a
+flag to `1`/`true`/`yes`/`on` to enable it; an unrecognised value stays off. The flag is read at
+process start (or in `create_app()` for the cloud), so it cannot change mid-request.
+
+| Flag | Feature | Owner |
+|---|---|---|
+| `DLP_TIER3_ENABLED` | F1: local contextual judge (post-merge refiner) | Engineer A |
+| `DLP_REWRITE_ENABLED` | F2: safe-rewrite suggestions in `/api/mask` | Engineer A |
+| `DLP_OCR_ENABLED` | F3: OCR and visual PII | Engineer B |
+| `DLP_GATEWAY_ENABLED` | F6: OpenAI-compatible / MCP gateway | Engineer D |
+| `DLP_OTEL_ENABLED` | F8: OpenTelemetry tracing and `/metrics` | Engineer D |
+| `CLOUD_COPILOT_ENABLED` | F4: policy copilot | Engineer C |
+| `CLOUD_INSIGHTS_ENABLED` | F5: audit insights | Engineer C |
 
 ### Local backend
 
@@ -1677,8 +1693,14 @@ All configuration is via environment variables:
 |----------|---------|-------------|
 | `DLP_TIER1_TIMEOUT_S` / `DLP_TIER2_TIMEOUT_S` | 2.0 / 3.0 | Base time budget per tier. Tier 1 is critical (exceeding blocks); Tier 2 degrades. Big inputs get more time per 1000 characters (`DLP_TIERn_PER_KCHAR_S`), up to `DLP_TIERn_MAX_S` for prompts and `DLP_TIERn_FILE_MAX_S` for files. |
 | `DLP_TIER2_ENABLED` | true | Enable/disable GLiNER2 |
-| `DLP_TIER2_MODEL` | `Hager290/gliner2_FT` | Model id or a local directory. Unset = the fine-tune, fetched from the Hub (unpinned) on first run; production should use the pinned snapshot from `scripts/fetch_model.py`. |
+| `DLP_TIER2_MODEL` | `Hager290/gliner2_FT` | Model id or a local directory. Unset = the fine-tune, fetched from the Hub on first run; production should use the pinned snapshot from `python scripts/fetch_model.py --name tier2` and point this at `local-backend/models/gliner2-pii`. |
 | `DLP_WARM_TIER2` | true | Pre-load model at startup in background thread |
+| `DLP_TIER3_ENABLED` | false | F1: enable the post-merge Tier 3 contextual judge. The scaffold judge reports `unavailable` and removes nothing until the model lands. |
+| `DLP_TIER3_MODEL` | unset | Tier 3 model directory. Required for a real judge; missing means the refiner is unavailable (never blocks). |
+| `DLP_TIER3_TIMEOUT_S` / `DLP_TIER3_PER_KCHAR_S` | `1.0` / `0.2` | Tier 3 base budget and per-1000-character budget. Caps: `DLP_TIER3_MAX_S` (prompts, 5) and `DLP_TIER3_FILE_MAX_S` (files, 30). |
+| `DLP_TIER3_MIN_SCORE` / `DLP_TIER3_MAX_SCORE` | `0.3` / `0.75` | Only Tier 2 spans in this score band are reviewed. |
+| `DLP_TIER3_CUES` | `confidential,internal only,do not share,unreleased,under nda,secret` | Comma-separated case-insensitive phrases that mark a sentence worth reviewing. |
+| `DLP_REWRITE_ENABLED` | false | F2: populate `suggested_rewrite` in `/api/mask`. The scaffold returns no suggestion; a real suggestion is re-masked before it is returned. |
 | `DLP_STRICT` | false | Block prompts when coverage is incomplete (production: set true) |
 | `DLP_FILE_STRICT` | `true` | `/process_file` returns 422 instead of a file when any detector tier was degraded (e.g. Tier 2 down: names would go out unmasked). Set `false` to allow degraded files with the `X-DLP-Degraded` header. |
 | `DLP_MAX_TEXT_CHARS` | 200000 | Max text length for `/mask` and `/detect` |
@@ -1783,11 +1805,14 @@ AI_Privacy_Gateway/
 │       ├── vault.py             # Vault (Fernet-sealed, HMAC-keyed); PersistentVault = encrypted SQLite
 │       ├── keystore.py          # OS credential store for the vault keys (file fallback)
 │       ├── detection.py         # DetectionPipeline (parallel tiers, refiners, timeouts, degraded)
+│       ├── features.py          # Feature-flag registry (all default off)
+│       ├── rewrite.py           # F2 safe-rewrite generator seam (unavailable stub)
 │       ├── segments.py          # SegmentMasker (per-segment offset edits for files)
 │       ├── residual_scanner.py # Independent last-gate (checksums only, fail-closed)
 │       ├── tier1/               # Deterministic (regex + validators) — 24 entity types
 │       ├── tier2/               # Semantic (GLiNER2-PII) — 17 labels
-│       └── eval/                # Eval harness + bake-off + frozen hold-outs
+│       ├── tier3/               # F1 contextual judge seam (config + unavailable refiner)
+│       └── eval/                # Eval harness + bake-off + frozen hold-outs + case format
 ├── local-backend/               # FastAPI backend (installs dlp-core editable)
 │   ├── requirements.txt         # Service dependencies + `-e ../packages/dlp_core`
 │   ├── app/                     # FastAPI layer (thin wrappers)
@@ -1795,7 +1820,8 @@ AI_Privacy_Gateway/
 │   │   ├── pipeline/engine.py   # Shared singleton wiring
 │   │   ├── cloud_sync.py        # Enroll, heartbeat, audit events, policy + tenant config pull
 │   │   ├── multimodal/          # File pipeline, content-based type detection, OOXML scrubbing
-│   │   │   └── handlers/        # Per-format handlers (PDF, Word, Excel, text)
+│   │   │   ├── handlers/        # Per-format handlers (PDF, Word, Excel, text)
+│   │   │   └── visual/          # Shared VisualRegion/OcrWord geometry (F3/F6 contract)
 │   │   └── security/            # Token, origin check
 │   └── tests/                   # Integration tests
 ├── extension/                   # Chrome extension (Manifest V3, chrome.debugger)
@@ -1806,8 +1832,12 @@ AI_Privacy_Gateway/
 │   ├── tests/                   # node --test (mock chrome/CDP)
 │   └── src/popup/               # Popup UI (stats, attach status)
 ├── cloud-backend/               # Cloud control plane: policies, audit, tenant config, devices (Alembic, PostgreSQL-ready)
+│   ├── app/agents/              # F4/F5 agent tool schemas and unavailable stubs (metadata only)
+│   └── alembic/                 # Schema migrations (tenant-scoped, indexed by org_id)
 ├── dashboard/                   # Admin dashboard: activity, policies + history, devices, detection settings, admin log
-├── scripts/                     # fetch_model.py (pinned Tier 2 model), dev setup, run_all_tests.sh
+├── docs/                        # ADRs and the observability naming guide
+├── infra/                       # Collector/Prometheus/Grafana compose stack (F8 scaffold)
+├── scripts/                     # fetch_model.py (pinned model manifest), dev setup, run_all_tests.sh
 └── website/                     # Next.js marketing site
 ```
 
