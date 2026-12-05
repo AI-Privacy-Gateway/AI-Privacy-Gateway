@@ -1734,6 +1734,34 @@ with the policies and applied live to Tier 1. Edit them with `PUT /api/tenant-co
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warning` / `error` |
 | `CLOUD_ADMIN_API_KEY` | generated | Admin key for the dashboard (>= 24 chars). Unset = generated and printed once in the server log. |
 | `CLOUD_ENROLL_KEY` | generated | Enrollment key for local backends (>= 24 chars, different from admin key). Rotate with `POST /api/admin/rotate-enroll-key`. |
+| `CLOUD_COPILOT_ENABLED` | false | F4: mount `/api/copilot/*`. Off means the routes do not exist (404). |
+| `CLOUD_INSIGHTS_ENABLED` | false | F5: mount `/api/insights/*`. Off means the routes do not exist (404). |
+| `ANTHROPIC_API_KEY` | unset | Enables the agents when set. Absent = the routes report `available: false` and return 503; it never blocks policy or audit work. |
+
+### Agentic admin (F4/F5 scaffold)
+
+The two agent route families are mounted only when their flag is on, and every route requires the
+**admin** API key (an enrollment or endpoint token is rejected). The organization comes from the
+key, never from the body or query string, so proposals, anomaly scores and weekly summaries are
+tenant-isolated. `ANTHROPIC_API_KEY` is read when an agent is constructed; the SDK import lives
+inside the agent and is never executed by import, status or a flag-off deployment.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/copilot/status` | Flag/key/tool status; never returns the key |
+| `GET /api/copilot/proposals` | This org's proposals, newest first |
+| `POST /api/copilot/propose` | Validate a proposed action; 503 until F4 implements the agent |
+| `GET /api/insights/status` | Flag/key/tool status |
+| `GET /api/insights/weekly` | Stored weekly summaries for this org |
+| `GET /api/insights/anomalies` | Stored anomaly scores for this org |
+| `POST /api/insights/query` | Bounded aggregate query over `audit_events_v`; 503 until F5 |
+| `POST /api/insights/summarize` | Ask the insights agent for a week; 503 until F5 |
+
+Migration `0004_agentic_admin.py` adds `copilot_proposals`, `anomaly_scores` and
+`weekly_summaries` (each `org_id`-indexed) plus the read-only `audit_events_v` view. The view
+omits `conversation_id`; none of the tables stores prompt text, model transcripts or entity
+values. The scaffold agents and services fail explicitly (`503`) instead of returning fabricated
+results.
 
 ### Dashboard
 
@@ -1835,7 +1863,9 @@ AI_Privacy_Gateway/
 │   ├── tests/                   # node --test (mock chrome/CDP)
 │   └── src/popup/               # Popup UI (stats, attach status)
 ├── cloud-backend/               # Cloud control plane: policies, audit, tenant config, devices (Alembic, PostgreSQL-ready)
-│   ├── app/agents/              # F4/F5 agent tool schemas and unavailable stubs (metadata only)
+│   ├── app/agents/              # F4/F5 typed tool schemas + lazy, unavailable agent stubs
+│   ├── app/services/            # F4/F5 simulation, anomaly and audit-query stubs (metadata only)
+│   ├── app/api/                 # policy/audit/tenant/admin + opt-in copilot/insights routers
 │   └── alembic/                 # Schema migrations (tenant-scoped, indexed by org_id)
 ├── dashboard/                   # Admin dashboard: activity, policies + history, devices, detection settings, admin log
 ├── docs/                        # ADRs and the observability naming guide

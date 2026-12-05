@@ -13,6 +13,9 @@ Environment:
                          employee machines; it can only register devices. If unset on first
                          boot, one is generated and printed once. Setting it later rotates the key.
     CORS_ORIGINS         comma-separated dashboard origins (default: local Vite dev servers)
+    CLOUD_COPILOT_ENABLED  mount the policy copilot routes (default: off)
+    CLOUD_INSIGHTS_ENABLED mount the audit insights routes (default: off)
+    ANTHROPIC_API_KEY    enables the agents when set; absent means the routes report unavailable
 """
 from __future__ import annotations
 
@@ -25,6 +28,7 @@ from fastapi.responses import RedirectResponse
 
 from app.db import init_db, seed_defaults
 from app.api import policy, audit, endpoints, tenant, admin
+from dlp_core.features import env_flag
 
 DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
 
@@ -65,6 +69,15 @@ def create_app() -> FastAPI:
     app.include_router(endpoints.router)
     app.include_router(tenant.router)
     app.include_router(admin.router)
+
+    # Agentic admin is opt-in. Import and mount the routers only when the flag is on, so a
+    # default deployment exposes no agent route at all (404, not a disabled handler).
+    if env_flag("CLOUD_COPILOT_ENABLED"):
+        from app.api import copilot
+        app.include_router(copilot.router)
+    if env_flag("CLOUD_INSIGHTS_ENABLED"):
+        from app.api import insights
+        app.include_router(insights.router)
 
     @app.get("/health", tags=["health"])
     async def health() -> dict:

@@ -54,3 +54,51 @@ def test_endpoint_id_must_belong_to_the_caller(client, A, B):
     s = get_session(init_db()); ep = Endpoint(org_id=1, hostname="h"); s.add(ep); s.commit(); eid = ep.id; s.close()
     assert client.post("/api/audit", json={"event_type": "mask", "endpoint_id": eid}, headers=A).status_code == 201
     assert client.post("/api/audit", json={"event_type": "mask", "endpoint_id": eid}, headers=B).status_code == 422
+
+
+def test_agent_proposals_and_insights_are_isolated(agent_client, A, B):
+    """The F4/F5 routes are admin-only and always scoped by the API key's organization."""
+    from datetime import date, datetime
+
+    from app.db import (AnomalyScore, CopilotProposal, WeeklySummary, get_session, init_db)
+
+    session = get_session(init_db())
+    try:
+        session.add_all([
+            CopilotProposal(org_id=1, entity_type="PERSON", proposed_action="redact"),
+            CopilotProposal(org_id=2, entity_type="EMAIL", proposed_action="block"),
+            WeeklySummary(org_id=1, week_start=date(2026, 11, 30), metrics={"events": 2}),
+            WeeklySummary(org_id=2, week_start=date(2026, 11, 30), metrics={"events": 99}),
+            AnomalyScore(org_id=1, window_start=datetime(2026, 11, 30),
+                         window_end=datetime(2026, 12, 7), score=0.9,
+                         reason_code="volume_spike"),
+            AnomalyScore(org_id=2, window_start=datetime(2026, 11, 30),
+                         window_end=datetime(2026, 12, 7), score=0.1,
+                         reason_code="latency_spike"),
+        ])
+        session.commit()
+    finally:
+        session.close()
+
+    a_props = agent_client.get("/api/copilot/proposals", headers=A).json()
+    b_props = agent_client.get("/api/copilot/proposals?org_id=1", headers=B).json()
+    assert [p["entity_type"] for p in a_props] == ["PERSON"]
+    assert [p["entity_type"] for p in b_props] == ["EMAIL"]
+
+    a_weekly = agent_client.get("/api/insights/weekly", headers=A).json()
+    b_weekly = agent_client.get("/api/insights/weekly?org_id=1", headers=B).json()
+    assert [w["metrics"] for w in a_weekly] == [{"events": 2}]
+    assert [w["metrics"] for w in b_weekly] == [{"events": 99}]
+
+    a_anomalies = agent_client.get("/api/insights/anomalies", headers=A).json()
+    b_anomalies = agent_client.get("/api/insights/anomalies?org_id=1", headers=B).json()
+    assert [a["reason_code"] for a in a_anomalies] == ["volume_spike"]
+    assert [a["reason_code"] for a in b_anomalies] == ["latency_spike"]
+
+    # B has no policies of its own, so it cannot even ask the copilot about A's entity type.
+    assert agent_client.post("/api/copilot/propose",
+                             json={"entity_type": "PERSON", "proposed_action": "redact"},
+                             headers=B).status_code == 404
+    # The query stub reports unavailable instead of falling back to an unscoped table read.
+    assert agent_client.post("/api/insights/query", json={"hours": 24},
+                             headers=A).status_code == 503
