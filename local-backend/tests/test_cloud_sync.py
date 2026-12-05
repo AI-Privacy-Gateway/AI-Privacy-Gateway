@@ -9,18 +9,17 @@ These tests focus on the contract:
 """
 from __future__ import annotations
 
-import logging
 import os
-from unittest.mock import patch, MagicMock
 
 import pytest
 
 from app import cloud_sync
+from dlp_core.policy import DEFAULT_ACTIONS
 from app.cloud_sync import (
     _CloudAuditBuffer,
-    _audit_buffer, _pull_and_apply_policies, status,
+    _pull_and_apply_policies,
+    status,
 )
-from dlp_core.policy import Action, DEFAULT_ACTIONS
 
 
 # --- No-op when disabled ----------------------------------------------------

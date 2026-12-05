@@ -11,12 +11,9 @@ from dlp_core.policy import (
     RiskLevel,
     StoragePolicy,
     configure_policy_override,
-    get_active_routing_table,
-    get_routing_entry,
     load_policy_config,
     load_policy_config_file,
     reset_policy_to_defaults,
-    route_entity,
     route_label,
 )
 

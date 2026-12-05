@@ -16,18 +16,15 @@ from dlp_core import (
     Demasker,
     Evidence,
 )
-from dlp_core.audit import AuditRecord, build_audit_record, emit_audit
+from dlp_core.audit import AuditRecord, build_audit_record
 from dlp_core.masker import RequestBlockedError
 from dlp_core.policy import (
-    ROUTING_TABLE,
     EntityCategory,
     ProcessingStrategy,
     RiskLevel,
     RoutingEntry,
     StoragePolicy,
     route_entity,
-    route_label,
-    should_block,
 )
 
 STORE_REDACT = ["IBAN", "ABA_ROUTING", "SWIFT_BIC", "INTERNAL_URL", "INTERNAL_HOSTNAME", "CRYPTO_WALLET"]

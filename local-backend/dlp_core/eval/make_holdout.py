@@ -95,10 +95,6 @@ def gen_btc() -> str:
     return "1" * (len(raw) - len(raw.lstrip(b"\x00"))) + out
 
 
-def gen_eth() -> str:
-    return "0x" + rng.randbytes(20).hex()
-
-
 def b64u(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 

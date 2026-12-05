@@ -34,6 +34,8 @@ from pathlib import Path
 from dlp_core import Demasker, FernetSealer, InMemoryVault, OffsetMasker, PersistentVault
 from dlp_core.detection import DetectionPipeline, DetectionResult, DetectorSpec
 from dlp_core.merge import MergeEngine
+# Re-exported on purpose: consumers reach it as `engine.residual_scan` (app/api/mask.py) and
+# `from app.pipeline.engine import residual_scan` (app/multimodal/pipeline.py). Not dead code.
 from dlp_core.residual_scanner import scan as residual_scan
 from dlp_core.tier1 import Tier1Config, Tier1Engine
 from dlp_core.tier2 import Tier2Config, Tier2Engine

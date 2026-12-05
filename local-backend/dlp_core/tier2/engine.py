@@ -28,7 +28,7 @@ import logging
 import re
 import threading
 import time
-from typing import Any, Iterable, Optional, Sequence
+from typing import Any, Optional, Sequence
 
 from ..span import Span
 from .config import Tier2Config

@@ -8,8 +8,6 @@ from app.security import origin_check
 from app.security.auth import get_install_token
 from dlp_core.policy import (
     Action,
-    StoragePolicy,
-    get_active_routing_table,
     reset_policy_to_defaults,
     route_label,
 )

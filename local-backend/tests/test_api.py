@@ -1,5 +1,4 @@
 """Tests for app/api — /detect, /mask, /demask endpoints (Role 2)."""
-import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app

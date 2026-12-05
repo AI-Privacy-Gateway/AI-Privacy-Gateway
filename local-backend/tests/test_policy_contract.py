@@ -8,7 +8,6 @@ Verifies:
 """
 from pathlib import Path
 import importlib.util
-import pytest
 
 from dlp_core.policy import ROUTING_TABLE, _IP_LABELS, ALIASES
 

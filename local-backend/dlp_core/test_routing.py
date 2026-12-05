@@ -6,7 +6,6 @@ import pytest
 from dlp_core.policy import (
     Action,
     EntityCategory,
-    PolicyAction,
     ProcessingStrategy,
     RiskLevel,
     ROUTING_TABLE,
@@ -17,7 +16,6 @@ from dlp_core.policy import (
     normalize_type,
     route_entities,
     route_entity,
-    route_label,
     should_block,
 )
 

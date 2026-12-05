@@ -21,8 +21,8 @@ from __future__ import annotations
 import random
 import time
 from typing import Mapping
+from dlp_core.policy import route_entity
 
-from dlp_core.policy import route_entity, route_label
 
 # Representative entity types mixing all categories and actions:
 # MASK (PII), REDACT+NO_STORE (credentials/PCI), REDACT+STORE (banking/internal),

@@ -13,10 +13,8 @@ from __future__ import annotations
 import os
 import posixpath
 import re
-import shutil
 import tempfile
 import zipfile
-from typing import Iterable
 
 _REL = re.compile(r"<Relationship\b[^>]*?/>", re.S)
 _TARGET = re.compile(r'Target="([^"]*)"')
@@ -123,7 +121,3 @@ def scrub(path: str) -> list[str]:
         if os.path.exists(tmp):
             os.unlink(tmp)
     return sorted(set(done))
-
-
-def unique(items: Iterable[str]) -> list[str]:
-    return sorted(set(items))

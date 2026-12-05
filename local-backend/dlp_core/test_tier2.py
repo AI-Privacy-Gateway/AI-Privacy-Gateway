@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from dlp_core import DetectionPipeline, DetectorSpec, MergeEngine, Policy, Status
+from dlp_core import DetectionPipeline, DetectorSpec, Status
 from dlp_core.policy import DEFAULT_ACTIONS
 from dlp_core.tier1 import Tier1Engine
 from dlp_core.tier2 import Tier2Config, Tier2Engine, map_label, parse_entities

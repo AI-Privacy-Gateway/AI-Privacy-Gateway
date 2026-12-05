@@ -2,7 +2,7 @@ import itertools
 
 import pytest
 
-from dlp_core import (DetectionPipeline, DetectorSpec, FernetSealer, InMemoryVault, MergeEngine, OffsetMasker, Span)
+from dlp_core import (DetectionPipeline, DetectorSpec, FernetSealer, InMemoryVault, OffsetMasker, Span)
 from dlp_core.segments import (DetectionBlocked, Edit, Segment, SegmentMasker, apply_edits, apply_edits_to_runs)
 from dlp_core.tier1 import Tier1Engine
 

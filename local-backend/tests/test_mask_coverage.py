@@ -5,7 +5,6 @@ import time
 
 from fastapi.testclient import TestClient
 
-import app.api.mask as mask_api
 from app.main import app
 from app.pipeline import engine
 from app.security import origin_check

@@ -9,7 +9,6 @@ many carrier formats, plus look-alike negatives. Values come from the shared gen
 from __future__ import annotations
 
 import json
-import random
 import sys
 from pathlib import Path
 
