@@ -24,6 +24,7 @@ from app.pipeline import engine
 from dlp_core.detection import DetectionResult
 from dlp_core.merge import MergedSpan
 from dlp_core.masker import MaskingError, RequestBlockedError
+from dlp_core.rewrite import RewriteUnavailable, suggest_rewrite
 from dlp_core.span import Span
 from dlp_core.vault import VaultCapacityError
 
@@ -54,12 +55,16 @@ class MaskOutcome:
     suggested_rewrite: Optional[str] = None
 
 
-def mask_text(text: str, conversation_id: str, strict: Optional[bool] = None) -> MaskOutcome:
+def mask_text(text: str, conversation_id: str, strict: Optional[bool] = None, *,
+              _allow_rewrite: bool = True) -> MaskOutcome:
     """Run the full local masking sequence for one request.
 
     `strict=None` means "use the process default" (DLP_STRICT), matching the request model's
     optional field. The caller is responsible for rejecting oversized text before calling this:
     the size cap is an HTTP concern, not part of the masking contract.
+
+    `_allow_rewrite=False` is the internal re-check mode: a suggestion is passed through this
+    same sequence with rewriting disabled, so a generator can never recursively suggest.
     """
     t0 = time.perf_counter()
     cid = conversation_id
@@ -125,6 +130,10 @@ def mask_text(text: str, conversation_id: str, strict: Optional[bool] = None) ->
     else:
         _closed("RESIDUAL_LEAK" if leaks else "DEGRADED_STRICT")
 
+    suggested = None
+    if safe and engine.REWRITE_ENABLED and _allow_rewrite:
+        suggested = _suggest_rewrite(masked.masked_text, result.merged, cid, resolved_strict)
+
     return MaskOutcome(
         masked_text=masked.masked_text,
         spans=tuple(result.spans),
@@ -137,7 +146,38 @@ def mask_text(text: str, conversation_id: str, strict: Optional[bool] = None) ->
         uncovered_labels=tuple(sorted(result.uncovered_labels)),
         degraded_reasons=tuple(engine.degraded_reasons(result)),
         strict=resolved_strict,
+        suggested_rewrite=suggested,
     )
+
+
+def _suggest_rewrite(masked_text: str, merged: tuple[MergedSpan, ...],
+                     conversation_id: str, strict: bool) -> Optional[str]:
+    """Ask the F2 stub for a suggestion, then re-mask it before it can reach a client.
+
+    The suggestion is untrusted: a model can reproduce the original value, invent new PII or
+    return text that the policy blocks. Any failure or unsafe re-check returns None, so a broken
+    generator never changes the response. Only the exception class is logged.
+    """
+    labels = tuple(sorted({span.label for span in merged}))
+    try:
+        suggestion = suggest_rewrite(masked_text, labels)
+    except RewriteUnavailable:
+        return None
+    except Exception as exc:  # noqa: BLE001 - a generator failure must not fail the request
+        _log.warning("REWRITE failed class=%s", type(exc).__name__)
+        return None
+
+    candidate = getattr(suggestion, "text", None)
+    if not isinstance(candidate, str) or not candidate.strip():
+        return None
+    try:
+        recheck = mask_text(candidate, conversation_id, strict, _allow_rewrite=False)
+    except Exception as exc:  # noqa: BLE001 - blocked/failed re-check means "no suggestion"
+        _log.warning("REWRITE recheck failed class=%s", type(exc).__name__)
+        return None
+    if recheck.blocked or not recheck.safe_to_send or recheck.leaks:
+        return None
+    return recheck.masked_text
 
 
 __all__ = ["MaskOutcome", "mask_text"]
