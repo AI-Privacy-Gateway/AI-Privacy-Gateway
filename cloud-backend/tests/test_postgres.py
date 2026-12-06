@@ -20,9 +20,11 @@ def test_postgres_end_to_end(monkeypatch):
     monkeypatch.setenv("CLOUD_ENROLL_KEY", "e" * 32)
     dbm._engines.clear()
     eng = create_engine(URL)
-    dbm.Base.metadata.drop_all(eng)
+    # The read-only view depends on audit_events, so it must go before metadata.drop_all().
     with eng.begin() as conn:
+        conn.exec_driver_sql("DROP VIEW IF EXISTS audit_events_v")
         conn.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
+    dbm.Base.metadata.drop_all(eng)
     with pytest.raises(RuntimeError, match="alembic upgrade head"):
         dbm.init_db()
     dbm._engines.clear()
@@ -43,6 +45,8 @@ def test_postgres_end_to_end(monkeypatch):
         assert c.post("/api/policies", json={"entity_type": "PGX", "action": "redact"}, headers=A).status_code == 201
         assert c.post("/api/policies", json={"entity_type": "PGX", "action": "faker"}, headers=A).status_code == 409
     dbm._engines.clear()
+    with eng.begin() as conn:
+        conn.exec_driver_sql("DROP VIEW IF EXISTS audit_events_v")
     dbm.Base.metadata.drop_all(eng)
     with eng.begin() as conn:
         conn.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
