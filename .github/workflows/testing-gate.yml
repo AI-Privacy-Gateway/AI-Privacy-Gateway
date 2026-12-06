@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -29,7 +29,7 @@ jobs:
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
       - name: Cache pinned models
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: local-backend/models
           key: models-${{ hashFiles('scripts/fetch_model.py') }}
@@ -52,7 +52,7 @@ jobs:
           else
             echo "Red-team harness not merged yet; skipping."
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: eval-reports
