@@ -15,6 +15,8 @@ from dlp_core.eval.case_format import (
     parse_case,
 )
 
+pytestmark = pytest.mark.contract
+
 TEXT = "mail jane@example.com from Paris"
 SPAN = {"label": "email", "start": 5, "end": 21}
 

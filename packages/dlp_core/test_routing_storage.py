@@ -27,6 +27,8 @@ from dlp_core.policy import (
     route_entity,
 )
 
+pytestmark = pytest.mark.security
+
 STORE_REDACT = ["IBAN", "ABA_ROUTING", "SWIFT_BIC", "INTERNAL_URL", "INTERNAL_HOSTNAME", "CRYPTO_WALLET"]
 NO_STORE_REDACT = [
     "CREDIT_CARD", "CVV", "CARD_EXPIRY", "BANK_ACCOUNT_NUMBER", "US_SSN", "TAX_ID",

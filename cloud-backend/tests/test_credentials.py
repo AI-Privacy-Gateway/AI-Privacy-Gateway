@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.security
+
 
 def test_device_token_can_write_audit_and_read_policies_only(client, A, device):
     hdr, eid = device
