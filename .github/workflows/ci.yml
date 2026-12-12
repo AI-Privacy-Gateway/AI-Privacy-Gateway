@@ -19,6 +19,8 @@ env:
 
 jobs:
   # ── Local backend: fast tests on every PR; model tests self-skip ───────────
+  # pytest.ini testpaths also collect packages/dlp_core. This job is the only
+  # CI run of the shared engine suite.
   local-backend:
     name: local-backend (pytest)
     runs-on: ubuntu-latest
@@ -133,13 +135,51 @@ jobs:
         working-directory: website
 
   # ── Gate for branch protection: one required check instead of five ─────────
+  # All five upstream jobs are mandatory. The only passing result is success.
+  # failure, cancelled, skipped, or a missing job fails this check. Needs JSON
+  # is an environment variable so the shell never interpolates it.
   required:
     name: required-checks
     if: always()
     needs: [local-backend, cloud-backend, extension, dashboard, website]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Fail if any job failed or was cancelled
+      - name: Fail unless every mandatory job succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          if echo '${{ toJSON(needs) }}' | grep -Eq '"result": "(failure|cancelled)"'; then exit 1; fi
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          expected = (
+              "local-backend",
+              "cloud-backend",
+              "extension",
+              "dashboard",
+              "website",
+          )
+          raw = os.environ.get("NEEDS_JSON", "")
+          try:
+              needs = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              print(f"required-checks could not parse needs JSON: {exc}")
+              sys.exit(1)
+          if not isinstance(needs, dict):
+              print("required-checks expected needs to be a JSON object")
+              sys.exit(1)
+
+          bad = []
+          for name in expected:
+              job = needs.get(name)
+              result = job.get("result") if isinstance(job, dict) else None
+              print(f"{name}: {result}")
+              if result != "success":
+                  bad.append(f"{name}={result}")
+          if bad:
+              print("mandatory jobs must all succeed:", ", ".join(bad))
+              sys.exit(1)
+          print("all mandatory jobs succeeded")
+          PY
