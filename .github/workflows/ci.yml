@@ -5,9 +5,10 @@ on:
     branches: [development, testing, main]
   push:
     branches: [development, testing, main]
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: fast-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -42,24 +43,13 @@ jobs:
         env:
           DLP_VAULT_PERSIST: "false"
           DLP_FILE_STRICT: "false"
-        run: pytest -q
+        run: python -m pytest -q --strict-markers -m "not postgres"
 
-  # ── Cloud backend, with PostgreSQL for the Alembic/production-path test ────
+  # ── Cloud backend, without PostgreSQL ─────────────────────────────────────
   cloud-backend:
-    name: cloud-backend (pytest + postgres)
+    name: cloud-backend (pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: doppel
-          POSTGRES_PASSWORD: doppel
-          POSTGRES_DB: doppel_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U doppel"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -76,9 +66,7 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Run tests
         working-directory: cloud-backend
-        env:
-          TEST_POSTGRES_URL: postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test
-        run: pytest -q
+        run: python -m pytest -q --strict-markers -m "not postgres"
 
   extension:
     name: extension (test + lint)

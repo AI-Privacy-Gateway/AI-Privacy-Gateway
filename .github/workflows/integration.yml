@@ -1,0 +1,159 @@
+name: Integration CI
+
+on:
+  push:
+    branches: [development, testing, main]
+  pull_request:
+    branches: [testing, main]
+  workflow_dispatch:
+
+concurrency:
+  group: integration-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  local-integration:
+    name: local-integration (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies (CPU-only torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Run integration tests
+        working-directory: local-backend
+        env:
+          DLP_VAULT_PERSIST: "false"
+          DLP_FILE_STRICT: "false"
+        run: python -m pytest -q --strict-markers -m "postgres or integration or contract"
+
+  cloud-integration:
+    name: cloud-integration (pytest + postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: doppel
+          POSTGRES_PASSWORD: doppel
+          POSTGRES_DB: doppel_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U doppel"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            cloud-backend/requirements.txt
+            packages/dlp_core/pyproject.toml
+      - name: Install dependencies
+        working-directory: cloud-backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run integration tests
+        working-directory: cloud-backend
+        env:
+          TEST_POSTGRES_URL: postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test
+        run: python -m pytest -q --strict-markers -m "postgres or integration or contract" --junitxml=integration-results.xml
+      - name: Verify PostgreSQL test executed
+        working-directory: cloud-backend
+        env:
+          JUNIT_PATH: integration-results.xml
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+
+          path = os.environ.get("JUNIT_PATH", "")
+          if not path:
+              print("PostgreSQL execution verification could not find JUNIT_PATH")
+              sys.exit(1)
+
+          try:
+              root = ET.parse(path).getroot()
+          except (OSError, ET.ParseError) as exc:
+              print(f"PostgreSQL execution verification could not parse JUnit XML: {exc}")
+              sys.exit(1)
+
+          matches = []
+          for case in root.iter("testcase"):
+              name = f"{case.get('classname', '')}.{case.get('name', '')}"
+              if "test_postgres_end_to_end" in name:
+                  matches.append(case)
+
+          if len(matches) != 1:
+              print(f"expected exactly one PostgreSQL test case, found {len(matches)}")
+              sys.exit(1)
+
+          case = matches[0]
+          bad = [child.tag for child in case if child.tag in ("failure", "error", "skipped")]
+          if bad:
+              print("PostgreSQL test did not execute successfully:", ", ".join(bad))
+              sys.exit(1)
+
+          print("PostgreSQL test executed successfully:", case.get("classname", ""), case.get("name", ""))
+          PY
+
+  integration-required:
+    name: integration-required
+    if: always()
+    needs: [local-integration, cloud-integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every mandatory integration job succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          expected = (
+              "local-integration",
+              "cloud-integration",
+          )
+          raw = os.environ.get("NEEDS_JSON", "")
+          try:
+              needs = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              print(f"integration-required could not parse needs JSON: {exc}")
+              sys.exit(1)
+          if not isinstance(needs, dict):
+              print("integration-required expected needs to be a JSON object")
+              sys.exit(1)
+
+          bad = []
+          for name in expected:
+              job = needs.get(name)
+              result = job.get("result") if isinstance(job, dict) else None
+              print(f"{name}: {result}")
+              if result != "success":
+                  bad.append(f"{name}={result}")
+          if bad:
+              print("mandatory integration jobs must all succeed:", ", ".join(bad))
+              sys.exit(1)
+          print("all mandatory integration jobs succeeded")
+          PY
