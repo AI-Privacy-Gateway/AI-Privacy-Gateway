@@ -38,6 +38,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
+      - name: Install pinned pip-audit
+        run: python -m pip install pip-audit==2.9.0
+      - name: Audit local resolved dependencies
+        run: python .github/scripts/dependency_report.py pip-audit --component local-backend --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()[\"purelib\"])')" --timeout 300
       - name: Run tests
         working-directory: local-backend
         env:
@@ -64,6 +68,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
+      - name: Install pinned pip-audit
+        run: python -m pip install pip-audit==2.9.0
+      - name: Audit cloud resolved dependencies
+        working-directory: cloud-backend
+        run: python ../.github/scripts/dependency_report.py pip-audit --component cloud-backend --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()[\"purelib\"])')" --timeout 300
       - name: Run tests
         working-directory: cloud-backend
         run: python -m pytest -q --strict-markers -m "not postgres"
@@ -81,6 +90,9 @@ jobs:
           cache-dependency-path: extension/package-lock.json
       - run: npm ci
         working-directory: extension
+      - name: Audit extension resolved dependencies
+        working-directory: extension
+        run: python3 ../.github/scripts/dependency_report.py npm-audit --component extension --timeout 300
       - run: npm test
         working-directory: extension
       - run: npm run lint
@@ -99,6 +111,9 @@ jobs:
           cache-dependency-path: dashboard/package-lock.json
       - run: npm ci
         working-directory: dashboard
+      - name: Audit dashboard resolved dependencies
+        working-directory: dashboard
+        run: python3 ../.github/scripts/dependency_report.py npm-audit --component dashboard --timeout 300
       - run: npm run typecheck
         working-directory: dashboard
       - run: npm run build
@@ -117,6 +132,9 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - run: npm ci
         working-directory: website
+      - name: Audit website resolved dependencies
+        working-directory: website
+        run: python3 ../.github/scripts/dependency_report.py npm-audit --component website --timeout 300
       - run: npm run typecheck
         working-directory: website
       - run: npm run lint
@@ -156,6 +174,10 @@ jobs:
         run: python -m ruff check local-backend cloud-backend packages/dlp_core scripts
       - name: Test quality-report failure classification
         run: python .github/scripts/test_quality_report.py
+      - name: Test dependency-report failure classification
+        run: python .github/scripts/test_dependency_report.py
+      - name: Audit CI tooling resolved dependencies
+        run: python .github/scripts/dependency_report.py pip-audit --component ci-tooling --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()[\"purelib\"])')" --timeout 300
       - name: Report Ruff formatting and mypy baselines
         run: python .github/scripts/quality_report.py
 
