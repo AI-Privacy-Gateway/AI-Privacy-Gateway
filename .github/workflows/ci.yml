@@ -143,7 +143,7 @@ jobs:
         working-directory: website
 
   code-quality:
-    name: code-quality (Actionlint + Ruff)
+    name: code-quality (quality + security)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -180,6 +180,14 @@ jobs:
         run: python .github/scripts/dependency_report.py pip-audit --component ci-tooling --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()[\"purelib\"])')" --timeout 300
       - name: Report Ruff formatting and mypy baselines
         run: python .github/scripts/quality_report.py
+      - name: Run Bandit security scan (fixture validation only)
+        run: |
+          bandit --version
+          bandit -r . --exclude tests --skip B101,B110,B112,B113,B120,B130,B140,B150,B160,B170,B180,B190,B200,B210,B220,B230,B240,B250,B260,B270,B280,B290,B300,B310,B320,B330,B340,B350,B360,B370,B380,B390,B400,B410,B420,B430,B440,B450,B460,B470,B480,B490,B500,B510,B520,B530,B540,B550,B560,B570,B580,B590,B600,B610,B620,B630,B640,B650,B660,B670,B680,B690,B700,B710,B720,B730,B740,B750,B760,B770,B780,B790,B800,B810,B820,B830,B840,B850,B860,B870,B880,B890,B900,B910,B920,B930,B940,B950,B960,B970,B980,B990 --report-format=txt
+      - name: Test static-security-report failure classification
+        run: python .github/scripts/test_static_security_report.py
+      - name: Report Bandit static security baseline
+        run: python .github/scripts/static_security_report.py --timeout 300
 
   secret-scanning:
     name: secret-scanning (Gitleaks)
