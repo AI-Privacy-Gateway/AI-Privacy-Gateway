@@ -16,6 +16,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.12"
+  TRIVY_VERSION: "0.77.0"
 
 jobs:
   local-integration:
@@ -274,6 +275,25 @@ jobs:
         run: |
           set -euo pipefail
           docker image inspect doppel-local-ci:${{ github.sha }} --format 'repo={{index .RepoTags 0}} size={{.Size}} id={{.Id}}'
+      - name: Restore Trivy vulnerability database cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-v0.77.0-${{ github.run_id }}
+          restore-keys: trivy-db-v0.77.0-
+      - name: Install checksum-verified Trivy and scan local image
+        run: |
+          set -euo pipefail
+          asset="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          base_url="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$RUNNER_TEMP/$asset"
+          curl --fail --silent --show-error --location "$base_url/trivy_${TRIVY_VERSION}_checksums.txt" --output "$RUNNER_TEMP/trivy-checksums.txt"
+          (cd "$RUNNER_TEMP" && grep "  $asset$" trivy-checksums.txt | sha256sum --check)
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/trivy" trivy
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/trivy/trivy" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --version
+          PATH="$RUNNER_TEMP/trivy:$PATH" python .github/scripts/container_security_report.py trivy --image "doppel-local-ci:${{ github.sha }}" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --timeout 900
       - name: Start and verify local backend container
         run: |
           set -euo pipefail
@@ -340,6 +360,25 @@ jobs:
         run: |
           set -euo pipefail
           docker image inspect doppel-cloud-ci:${{ github.sha }} --format 'repo={{index .RepoTags 0}} size={{.Size}} id={{.Id}}'
+      - name: Restore Trivy vulnerability database cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-v0.77.0-${{ github.run_id }}
+          restore-keys: trivy-db-v0.77.0-
+      - name: Install checksum-verified Trivy and scan cloud image
+        run: |
+          set -euo pipefail
+          asset="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          base_url="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$RUNNER_TEMP/$asset"
+          curl --fail --silent --show-error --location "$base_url/trivy_${TRIVY_VERSION}_checksums.txt" --output "$RUNNER_TEMP/trivy-checksums.txt"
+          (cd "$RUNNER_TEMP" && grep "  $asset$" trivy-checksums.txt | sha256sum --check)
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/trivy" trivy
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/trivy/trivy" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --version
+          PATH="$RUNNER_TEMP/trivy:$PATH" python .github/scripts/container_security_report.py trivy --image "doppel-cloud-ci:${{ github.sha }}" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --timeout 900
       - name: Start PostgreSQL and verify cloud container
         run: |
           set -euo pipefail

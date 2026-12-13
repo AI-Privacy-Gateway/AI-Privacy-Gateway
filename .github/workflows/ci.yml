@@ -148,6 +148,7 @@ jobs:
     timeout-minutes: 10
     env:
       ACTIONLINT_VERSION: "1.7.12"
+      HADOLINT_VERSION: "2.16.1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -168,6 +169,21 @@ jobs:
           grep "$asset"'$' actionlint_checksums.txt | sha256sum --check
           tar -xzf "$asset" actionlint
           echo "$PWD" >> "$GITHUB_PATH"
+      - name: Install checksum-verified Hadolint
+        run: |
+          set -euo pipefail
+          asset="hadolint-linux-x86_64"
+          base_url="https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$RUNNER_TEMP/$asset"
+          curl --fail --silent --show-error --location "$base_url/checksums.sha256" --output "$RUNNER_TEMP/hadolint-checksums.sha256"
+          expected="$(grep "${asset}$" "$RUNNER_TEMP/hadolint-checksums.sha256" | awk '{print $1}')"
+          test -n "$expected"
+          printf '%s  %s\n' "$expected" "$RUNNER_TEMP/$asset" | sha256sum --check
+          chmod 0755 "$RUNNER_TEMP/$asset"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          mv "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/hadolint"
+          echo "$RUNNER_TEMP/hadolint" --version
+          "$RUNNER_TEMP/hadolint" --version | grep -Fx "Haskell Dockerfile Linter ${HADOLINT_VERSION}"
       - name: Validate GitHub Actions workflows
         run: actionlint .github/workflows/*.yml
       - name: Run blocking Ruff checks
@@ -188,6 +204,10 @@ jobs:
         run: python .github/scripts/test_static_security_report.py
       - name: Report Bandit static security baseline
         run: python .github/scripts/static_security_report.py --timeout 300
+      - name: Test container-security-report failure classification
+        run: python .github/scripts/test_container_security_report.py
+      - name: Report Dockerfile static security baseline
+        run: python .github/scripts/container_security_report.py hadolint --timeout 300
 
   secret-scanning:
     name: secret-scanning (Gitleaks)
