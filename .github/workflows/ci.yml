@@ -137,7 +137,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: .github/requirements-ci.txt
-      - name: Install pinned Ruff
+      - name: Install pinned quality tools
         run: python -m pip install -r .github/requirements-ci.txt
       - name: Install checksum-verified Actionlint
         run: |
@@ -154,6 +154,10 @@ jobs:
         run: actionlint .github/workflows/*.yml
       - name: Run blocking Ruff checks
         run: python -m ruff check local-backend cloud-backend packages/dlp_core scripts
+      - name: Test quality-report failure classification
+        run: python .github/scripts/test_quality_report.py
+      - name: Report Ruff formatting and mypy baselines
+        run: python .github/scripts/quality_report.py
 
   # ── Gate for branch protection: one required check instead of five ─────────
   # All six upstream jobs are mandatory. The only passing result is success.
