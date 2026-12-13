@@ -24,6 +24,40 @@ def testcase_id(case: ET.Element) -> str:
     return f"{classname}.{name}" if classname else name
 
 
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _validate_junit_counters(root: ET.Element) -> None:
+    root_name = _local_name(root.tag)
+    if root_name not in ("testsuite", "testsuites"):
+        raise ResultVerificationError("external test JUnit report has an unexpected root element")
+
+    suites = [root]
+    suites.extend(node for node in root.iter() if node is not root and _local_name(node.tag) == "testsuite")
+    for suite in suites:
+        cases = [node for node in suite.iter() if _local_name(node.tag) == "testcase"]
+        actual = {
+            "tests": len(cases),
+            "failures": sum(any(_local_name(child.tag) == "failure" for child in case) for case in cases),
+            "errors": sum(any(_local_name(child.tag) == "error" for child in case) for case in cases),
+            "skipped": sum(any(_local_name(child.tag) == "skipped" for child in case) for case in cases),
+        }
+        for counter, observed in actual.items():
+            declared = suite.get(counter)
+            if declared is None:
+                continue
+            try:
+                declared_count = int(declared)
+            except ValueError as exc:
+                raise ResultVerificationError(f"external test JUnit {counter} counter is invalid") from exc
+            if declared_count < 0 or declared_count != observed:
+                raise ResultVerificationError(
+                    f"external test JUnit {counter} counter is inconsistent: "
+                    f"declared={declared_count} observed={observed}"
+                )
+
+
 def verify_report(
     path: str | Path,
     exit_code: int,
@@ -41,10 +75,6 @@ def verify_report(
         raise ResultVerificationError("external test execution was cancelled")
     if cleanup_failed:
         raise ResultVerificationError("external test cleanup failed")
-    if exit_code != 0:
-        raise ResultVerificationError(
-            f"external test process returned unexpected exit code {exit_code}; expected 0"
-        )
 
     if not report_path.is_file():
         raise ResultVerificationError(f"external test JUnit report is missing: {report_path}")
@@ -54,9 +84,16 @@ def verify_report(
     except (OSError, ET.ParseError) as exc:
         raise ResultVerificationError(f"external test JUnit report is malformed: {exc}") from exc
 
-    cases = list(root.iter("testcase"))
+    _validate_junit_counters(root)
+    cases = [node for node in root.iter() if _local_name(node.tag) == "testcase"]
     if not cases:
         raise ResultVerificationError("external test JUnit report contains zero testcases")
+
+    identifiers = [testcase_id(case) for case in cases]
+    if any(not identifier for identifier in identifiers):
+        raise ResultVerificationError("external test JUnit report contains a testcase without an identifier")
+    if len(set(identifiers)) != len(identifiers):
+        raise ResultVerificationError("external test JUnit report contains duplicate testcase identifiers")
 
     failures: list[str] = []
     errors: list[str] = []
@@ -64,7 +101,7 @@ def verify_report(
     for case in cases:
         identifier = testcase_id(case)
         for child in case:
-            tag = child.tag.rsplit("}", 1)[-1]
+            tag = _local_name(child.tag)
             if tag == "failure":
                 failures.append(identifier)
             elif tag == "error":
@@ -72,12 +109,19 @@ def verify_report(
             elif tag == "skipped":
                 skipped.append(identifier)
 
-    if len(skipped) == len(cases):
-        raise ResultVerificationError("external test JUnit report shows all tests skipped")
     if failures:
         raise ResultVerificationError("external test assertions failed: " + ", ".join(failures))
     if errors:
         raise ResultVerificationError("external test cases errored: " + ", ".join(errors))
+    if len(skipped) == len(cases):
+        raise ResultVerificationError("external test JUnit report shows all tests skipped")
+    if skipped:
+        raise ResultVerificationError("external test JUnit report contains skipped testcases: " + ", ".join(skipped))
+
+    if exit_code != 0:
+        raise ResultVerificationError(
+            f"external test process returned unexpected exit code {exit_code}; expected 0"
+        )
 
     ids = {testcase_id(case) for case in cases}
     missing_required = sorted(set(required_testcases) - ids)

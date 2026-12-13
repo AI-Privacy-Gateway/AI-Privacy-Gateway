@@ -142,8 +142,7 @@ jobs:
 
           matches = []
           for case in root.iter("testcase"):
-              name = f"{case.get('classname', '')}.{case.get('name', '')}"
-              if "test_postgres_end_to_end" in name:
+              if case.get("name") == "test_postgres_end_to_end":
                   matches.append(case)
 
           if len(matches) != 1:

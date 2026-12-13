@@ -21,6 +21,11 @@ class ContainerSecurityReportTests(unittest.TestCase):
         with self.assertRaises(report.ScanFailure):
             report.classify_hadolint(0, "not-json", "")
 
+    def test_hadolint_empty_output_is_fatal(self):
+        for returncode in (0, 1):
+            with self.subTest(returncode=returncode), self.assertRaises(report.ScanFailure):
+                report.classify_hadolint(returncode, "", "")
+
     def test_hadolint_unexpected_exit(self):
         with self.assertRaises(report.ScanFailure):
             report.classify_hadolint(2, "[]", "fatal")

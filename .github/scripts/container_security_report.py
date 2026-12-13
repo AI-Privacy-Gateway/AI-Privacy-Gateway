@@ -31,7 +31,7 @@ def classify_hadolint(returncode: int, stdout: str, stderr: str) -> dict[str, An
             raise ScanFailure("scanner installation or missing target failure")
         if returncode not in (0, 1):
             raise ScanFailure(f"unexpected exit code {returncode}")
-        return {"status": "clean", "findings": []}
+        raise ScanFailure("malformed or empty Hadolint JSON output")
     try:
         data = json.loads(stdout)
     except json.JSONDecodeError as exc:

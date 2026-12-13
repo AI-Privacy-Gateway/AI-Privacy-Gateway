@@ -47,6 +47,12 @@ class ExternalTestReportTests(unittest.TestCase):
             with self.assertRaisesRegex(ResultVerificationError, "assertions failed"):
                 verify_report(path, 0)
 
+    def test_assertion_failure_with_nonzero_exit_is_classified_from_junit(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.write_fixture(Path(temp), "failure.xml", FAILURE)
+            with self.assertRaisesRegex(ResultVerificationError, "assertions failed"):
+                verify_report(path, 1)
+
     def test_missing_report(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaisesRegex(ResultVerificationError, "missing"):
@@ -64,10 +70,39 @@ class ExternalTestReportTests(unittest.TestCase):
             with self.assertRaisesRegex(ResultVerificationError, "zero testcases"):
                 verify_report(path, 0)
 
+    def test_duplicate_testcase_identifiers(self) -> None:
+        xml = """<testsuite tests="2">
+          <testcase classname="suite" name="same" />
+          <testcase classname="suite" name="same" />
+        </testsuite>"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.write_fixture(Path(temp), "duplicates.xml", xml)
+            with self.assertRaisesRegex(ResultVerificationError, "duplicate testcase identifiers"):
+                verify_report(path, 0)
+
+    def test_inconsistent_junit_counters(self) -> None:
+        xml = """<testsuite tests="2" failures="0" errors="0" skipped="0">
+          <testcase classname="suite" name="only_case" />
+        </testsuite>"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.write_fixture(Path(temp), "inconsistent.xml", xml)
+            with self.assertRaisesRegex(ResultVerificationError, "tests counter is inconsistent"):
+                verify_report(path, 0)
+
     def test_all_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             path = self.write_fixture(Path(temp), "skipped.xml", SKIPPED)
             with self.assertRaisesRegex(ResultVerificationError, "all tests skipped"):
+                verify_report(path, 0)
+
+    def test_partial_skips_fail_closed(self) -> None:
+        xml = """<testsuite tests="2" failures="0" errors="0" skipped="1">
+          <testcase classname="suite" name="passes" />
+          <testcase classname="suite" name="skipped"><skipped /></testcase>
+        </testsuite>"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.write_fixture(Path(temp), "partial-skips.xml", xml)
+            with self.assertRaisesRegex(ResultVerificationError, "contains skipped testcases"):
                 verify_report(path, 0)
 
     def test_partial_execution(self) -> None:
