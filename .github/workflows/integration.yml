@@ -34,6 +34,49 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
+      - name: Smoke test local API readiness
+        working-directory: local-backend
+        env:
+          DLP_VAULT_PERSIST: "false"
+          DLP_FILE_STRICT: "false"
+          DLP_TIER2_ENABLED: "false"
+          DLP_WARM_TIER2: "false"
+          DLP_OTEL_ENABLED: "false"
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/local-uvicorn.log"
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 18765 >"$log" 2>&1 &
+          pid=$!
+          cleanup() {
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --show-error http://127.0.0.1:18765/health >"$RUNNER_TEMP/local-health.json" 2>/dev/null; then
+              if python3 - "$RUNNER_TEMP/local-health.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], "r", encoding="utf-8") as handle:
+              body = json.load(handle)
+          raise SystemExit(0 if body.get("status") == "ok" and body.get("service") == "pii-gateway-backend" else 1)
+          PY
+              then
+                ready=true
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "local API readiness smoke failed"
+            sed -n '1,120p' "$log"
+            exit 1
+          fi
+          echo "local API readiness smoke passed"
       - name: Run integration tests
         working-directory: local-backend
         env:
@@ -114,7 +157,101 @@ jobs:
 
           print("PostgreSQL test executed successfully:", case.get("classname", ""), case.get("name", ""))
           PY
+      - name: Verify fresh PostgreSQL migration lifecycle
+        working-directory: cloud-backend
+        env:
+          DATABASE_URL: postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test
+        run: |
+          set -euo pipefail
+          python -m alembic upgrade head
+          python - <<'PY'
+          from alembic.autogenerate import compare_metadata
+          from alembic.migration import MigrationContext
+          from alembic.script import ScriptDirectory
+          from alembic.config import Config
+          from sqlalchemy import create_engine
 
+          from app.db import Base, database_url
+
+          config = Config("alembic.ini")
+          heads = set(ScriptDirectory.from_config(config).get_heads())
+          engine = create_engine(database_url())
+          with engine.connect() as conn:
+              current = set(MigrationContext.configure(conn).get_current_heads())
+              differences = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+          engine.dispose()
+
+          if not heads:
+              raise SystemExit("Alembic migration head verification found no head")
+          if current != heads:
+              raise SystemExit(f"migration revision mismatch: current={sorted(current)} expected={sorted(heads)}")
+          if differences:
+              raise SystemExit(f"PostgreSQL schema differs from models: {differences}")
+          print("migration head verified:", ", ".join(sorted(heads)))
+          print("PostgreSQL model metadata comparison passed")
+          PY
+          python -m alembic upgrade head
+          python - <<'PY'
+          from alembic.migration import MigrationContext
+          from alembic.script import ScriptDirectory
+          from alembic.config import Config
+          from sqlalchemy import create_engine
+
+          from app.db import database_url
+
+          config = Config("alembic.ini")
+          heads = set(ScriptDirectory.from_config(config).get_heads())
+          engine = create_engine(database_url())
+          with engine.connect() as conn:
+              current = set(MigrationContext.configure(conn).get_current_heads())
+          engine.dispose()
+          if current != heads:
+              raise SystemExit(f"repeat migration revision mismatch: current={sorted(current)} expected={sorted(heads)}")
+          print("repeat migration completed without revision drift")
+          PY
+      - name: Smoke test cloud API readiness
+        working-directory: cloud-backend
+        env:
+          DATABASE_URL: postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test
+          CLOUD_ADMIN_API_KEY: "ci-admin-key-ci-admin-key-0001"
+          CLOUD_ENROLL_KEY: "ci-enroll-key-ci-enroll-key-0001"
+          CLOUD_COPILOT_ENABLED: "false"
+          CLOUD_INSIGHTS_ENABLED: "false"
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/cloud-uvicorn.log"
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 18000 >"$log" 2>&1 &
+          pid=$!
+          cleanup() {
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --show-error http://127.0.0.1:18000/health >"$RUNNER_TEMP/cloud-health.json" 2>/dev/null; then
+              if python3 - "$RUNNER_TEMP/cloud-health.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], "r", encoding="utf-8") as handle:
+              body = json.load(handle)
+          raise SystemExit(0 if body.get("status") == "ok" and body.get("service") == "cloud-control-plane" else 1)
+          PY
+              then
+                ready=true
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "cloud API readiness smoke failed"
+            sed -n '1,120p' "$log"
+            exit 1
+          fi
+          echo "cloud API readiness smoke passed"
   integration-required:
     name: integration-required
     if: always()
