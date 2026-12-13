@@ -159,14 +159,59 @@ jobs:
       - name: Report Ruff formatting and mypy baselines
         run: python .github/scripts/quality_report.py
 
-  # ── Gate for branch protection: one required check instead of five ─────────
-  # All six upstream jobs are mandatory. The only passing result is success.
+  secret-scanning:
+    name: secret-scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install checksum-verified Gitleaks
+        run: |
+          set -euo pipefail
+          asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          base_url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$RUNNER_TEMP/$asset"
+          curl --fail --silent --show-error --location \
+            "$base_url/gitleaks_${GITLEAKS_VERSION}_checksums.txt" \
+            --output "$RUNNER_TEMP/gitleaks_checksums.txt"
+          (cd "$RUNNER_TEMP" && grep "$asset"'$' gitleaks_checksums.txt | sha256sum --check)
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/gitleaks/gitleaks" version | grep -Fx "$GITLEAKS_VERSION"
+      - name: Scan all fetched Git history
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse --is-shallow-repository)" != "false" ]]; then
+            echo "secret-scanning requires complete Git history"
+            exit 1
+          fi
+          if ! git rev-parse --verify 'HEAD^{commit}' >/dev/null 2>&1; then
+            echo "secret-scanning could not resolve checked-out HEAD"
+            exit 1
+          fi
+          commit_count="$(git rev-list --all HEAD --count)"
+          if [[ "$commit_count" -lt 1 ]]; then
+            echo "secret-scanning found no commits to scan"
+            exit 1
+          fi
+          echo "Scanning $commit_count commits from fetched refs and HEAD"
+          gitleaks git --config .gitleaks.toml --log-opts="--all -m HEAD" --redact .
+
+  # ── Gate for branch protection: one required check instead of seven ───────
+  # All seven upstream jobs are mandatory. The only passing result is success.
   # failure, cancelled, skipped, or a missing job fails this check. Needs JSON
   # is an environment variable so the shell never interpolates it.
   required:
     name: required-checks
     if: always()
-    needs: [local-backend, cloud-backend, extension, dashboard, website, code-quality]
+    needs: [code-quality, secret-scanning, local-backend, cloud-backend, extension, dashboard, website]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -180,12 +225,13 @@ jobs:
           import sys
 
           expected = (
+              "code-quality",
+              "secret-scanning",
               "local-backend",
               "cloud-backend",
               "extension",
               "dashboard",
               "website",
-              "code-quality",
           )
           raw = os.environ.get("NEEDS_JSON", "")
           try:
