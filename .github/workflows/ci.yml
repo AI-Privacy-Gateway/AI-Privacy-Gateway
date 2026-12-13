@@ -124,14 +124,45 @@ jobs:
       - run: npm run build
         working-directory: website
 
+  code-quality:
+    name: code-quality (Actionlint + Ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: .github/requirements-ci.txt
+      - name: Install pinned Ruff
+        run: python -m pip install -r .github/requirements-ci.txt
+      - name: Install checksum-verified Actionlint
+        run: |
+          asset="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          base_url="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$asset"
+          curl --fail --silent --show-error --location \
+            "$base_url/actionlint_${ACTIONLINT_VERSION}_checksums.txt" \
+            --output actionlint_checksums.txt
+          grep "$asset"'$' actionlint_checksums.txt | sha256sum --check
+          tar -xzf "$asset" actionlint
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Validate GitHub Actions workflows
+        run: actionlint .github/workflows/*.yml
+      - name: Run blocking Ruff checks
+        run: python -m ruff check local-backend cloud-backend packages/dlp_core scripts
+
   # ── Gate for branch protection: one required check instead of five ─────────
-  # All five upstream jobs are mandatory. The only passing result is success.
+  # All six upstream jobs are mandatory. The only passing result is success.
   # failure, cancelled, skipped, or a missing job fails this check. Needs JSON
   # is an environment variable so the shell never interpolates it.
   required:
     name: required-checks
     if: always()
-    needs: [local-backend, cloud-backend, extension, dashboard, website]
+    needs: [local-backend, cloud-backend, extension, dashboard, website, code-quality]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -150,6 +181,7 @@ jobs:
               "extension",
               "dashboard",
               "website",
+              "code-quality",
           )
           raw = os.environ.get("NEEDS_JSON", "")
           try:
