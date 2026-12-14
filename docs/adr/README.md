@@ -64,3 +64,4 @@ The options we rejected and why. One short paragraph each is enough.
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](0001-refiner-contract.md) | Tier 3 is a post-merge, suppression-only refiner | accepted |
+| [0002](0002-ocr-engine-and-scanned-pdf-redaction.md) | Tesseract for F3 OCR; scanned PDF pages are redacted on the raster and flattened | proposed |

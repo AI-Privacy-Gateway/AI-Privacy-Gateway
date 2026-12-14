@@ -1,0 +1,13 @@
+# OCR bake-off (separate venv recommended: the candidate engines are large and conflict-prone).
+#   python3 -m venv .venv-ocrbench && .venv-ocrbench/bin/pip install -r ocr_bench/requirements.txt
+mlflow>=3.0
+pymupdf>=1.24
+Pillow>=10.1
+numpy>=1.26
+psutil>=5.9
+# Candidates. Each is optional: an engine that is not installed is logged as `skipped`.
+pytesseract>=0.3.13            # + the tesseract binary with eng and ara traineddata
+rapidocr_onnxruntime>=1.2      # PP-OCR models on ONNX Runtime; bundled models are Latin/Chinese only
+# paddleocr>=3.0               # + paddlepaddle; downloads the Arabic model on first run (Hugging Face / BOS)
+# paddlepaddle==3.2.2       # 3.3.x fails on CPU (oneDNN "ConvertPirAttribute2RuntimeAttribute")
+# onnxtr[cpu]>=0.6             # docTR models on ONNX Runtime; downloads weights from GitHub releases
