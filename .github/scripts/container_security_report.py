@@ -127,6 +127,37 @@ def run_hadolint(timeout: int) -> dict[str, Any]:
     return classify_hadolint(result.returncode, result.stdout, result.stderr)
 
 
+def build_trivy_version_command(executable: str) -> list[str]:
+    return [executable, "--version"]
+
+
+def verify_trivy_version(executable: str, expected_version: str) -> str:
+    try:
+        result = subprocess.run(
+            build_trivy_version_command(executable), cwd=ROOT, capture_output=True,
+            text=True, check=False, timeout=30,
+        )
+    except FileNotFoundError as exc:
+        raise ScanFailure("scanner installation failure") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ScanFailure("timeout verifying Trivy version") from exc
+    if result.returncode != 0:
+        raise ScanFailure(f"Trivy version probe exited with code {result.returncode}")
+    output = result.stdout.strip()
+    if f"Version: {expected_version}" not in output:
+        raise ScanFailure("unexpected Trivy version")
+    return output
+
+
+def build_trivy_image_command(
+    executable: str, image: str, timeout: int, cache_dir: str, db_repository: str,
+) -> list[str]:
+    return [
+        executable, "image", "--cache-dir", cache_dir, "--db-repository", db_repository,
+        "--scanners", "vuln", "--format", "json", "--timeout", f"{timeout}s", image,
+    ]
+
+
 def run_trivy(image: str, timeout: int, cache_dir: str, db_repository: str) -> dict[str, Any]:
     executable = shutil.which("trivy")
     if executable is None:
@@ -144,7 +175,7 @@ def run_trivy(image: str, timeout: int, cache_dir: str, db_repository: str) -> d
     cache.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["TRIVY_CACHE_DIR"] = str(cache)
-    command = [executable, "--cache-dir", str(cache), "--db-repository", db_repository, "image", "--scanners", "vuln", "--format", "json", "--timeout", f"{timeout}s", image]
+    command = build_trivy_image_command(executable, image, timeout, str(cache), db_repository)
     try:
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=timeout + 60, env=env)
     except FileNotFoundError as exc:
@@ -217,6 +248,9 @@ def publish(report: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="kind", required=True)
+    version = sub.add_parser("verify-trivy")
+    version.add_argument("--executable", required=True)
+    version.add_argument("--expected-version", required=True)
     hadolint = sub.add_parser("hadolint")
     hadolint.add_argument("--timeout", type=int, default=300)
     trivy = sub.add_parser("trivy")
@@ -227,6 +261,9 @@ def main() -> int:
     trivy.add_argument("--json-fixture")
     args = parser.parse_args()
     try:
+        if args.kind == "verify-trivy":
+            print(verify_trivy_version(args.executable, args.expected_version))
+            return 0
         if args.kind == "hadolint":
             result = run_hadolint(args.timeout)
             report = render_hadolint_summary(result)

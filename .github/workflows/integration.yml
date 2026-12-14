@@ -291,7 +291,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trivy"
           tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/trivy" trivy
           echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/trivy/trivy" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --version
+          python .github/scripts/container_security_report.py verify-trivy --executable "$RUNNER_TEMP/trivy/trivy" --expected-version "$TRIVY_VERSION"
           PATH="$RUNNER_TEMP/trivy:$PATH" python .github/scripts/container_security_report.py trivy --image "doppel-local-ci:${{ github.sha }}" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --timeout 900
       - name: Start and verify local backend container
         run: |
@@ -376,7 +376,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trivy"
           tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/trivy" trivy
           echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/trivy/trivy" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --version
+          python .github/scripts/container_security_report.py verify-trivy --executable "$RUNNER_TEMP/trivy/trivy" --expected-version "$TRIVY_VERSION"
           PATH="$RUNNER_TEMP/trivy:$PATH" python .github/scripts/container_security_report.py trivy --image "doppel-cloud-ci:${{ github.sha }}" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --timeout 900
       - name: Start PostgreSQL and verify cloud container
         run: |
