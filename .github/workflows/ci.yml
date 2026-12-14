@@ -248,7 +248,56 @@ jobs:
             exit 1
           fi
           echo "Scanning $commit_count commits from fetched refs and HEAD"
-          gitleaks git --config .gitleaks.toml --log-opts="--all -m HEAD" --redact .
+          report_path="$(mktemp "$RUNNER_TEMP/gitleaks-report.XXXXXX.json")"
+          trap 'rm -f "$report_path"' EXIT
+          if gitleaks git --config .gitleaks.toml --log-opts="--all -m HEAD" \
+            --redact --report-format json --report-path "$report_path" . >/dev/null 2>&1; then
+            scanner_status=0
+          else
+            scanner_status=$?
+          fi
+          if [[ "$scanner_status" -gt 1 ]]; then
+            echo "Gitleaks execution failed with exit code $scanner_status"
+            exit "$scanner_status"
+          fi
+          if ! jq -e '
+            type == "array" and all(.[ ]; . as $finding |
+              ($finding.RuleID | type == "string" and length > 0 and test("^[A-Za-z0-9_-]+$")) and
+              ($finding.File | type == "string" and length > 0) and
+              ($finding.StartLine | type == "number" and . >= 1 and floor == .) and
+              ($finding.EndLine | type == "number" and . >= $finding.StartLine and floor == .) and
+              ($finding.Commit | type == "string" and test("^[0-9a-fA-F]{40}$")) and
+              ($finding.Fingerprint | type == "string" and length > 0)
+            )
+          ' "$report_path" >/dev/null; then
+            echo "Gitleaks returned an invalid or incomplete report"
+            exit 1
+          fi
+          finding_count="$(jq 'length' "$report_path")"
+          if [[ "$scanner_status" -eq 1 && "$finding_count" -eq 0 ]]; then
+            echo "Gitleaks reported findings without validated metadata"
+            exit 1
+          fi
+          if [[ "$scanner_status" -eq 0 && "$finding_count" -ne 0 ]]; then
+            echo "Gitleaks report and exit status disagree"
+            exit 1
+          fi
+          if [[ "$finding_count" -eq 0 ]]; then
+            echo "Gitleaks history scan passed with 0 findings"
+          else
+            echo "Gitleaks detected $finding_count finding(s); sanitized metadata is in the step summary"
+            {
+              echo '### Gitleaks findings'
+              printf '<p>%s finding(s); matched values and source snippets are omitted.</p>\n' "$finding_count"
+              echo '<table><thead><tr><th>Rule</th><th>Path</th><th>Start</th><th>End</th><th>Commit</th><th>Fingerprint</th></tr></thead><tbody>'
+              jq -r '
+                def html: tostring | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("\\\""; "&quot;") | gsub("\u0027"; "&#39;") | gsub("\\r"; "&#13;") | gsub("\\n"; "&#10;");
+                .[] | "<tr><td>\(.RuleID | html)</td><td>\(.File | html)</td><td>\(.StartLine)</td><td>\(.EndLine)</td><td>\(.Commit | html)</td><td>\(.Fingerprint | html)</td></tr>"
+              ' "$report_path"
+              echo '</tbody></table>'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$scanner_status"
 
   # ── Gate for branch protection: one required check instead of seven ───────
   # All seven upstream jobs are mandatory. The only passing result is success.
