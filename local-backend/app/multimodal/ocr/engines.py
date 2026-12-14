@@ -1,0 +1,245 @@
+"""Concrete OCR engines behind the `OcrEngine` protocol.
+
+Every engine is an optional extra: nothing here imports an OCR library at module import time.
+The library is imported when the engine is constructed, and a missing library raises
+`OcrUnavailable` so the caller fails closed.
+
+Engines return `OcrWord`s in reading order (right-to-left inside Arabic lines, as the engine
+reports it). `char_start`/`char_end` are provisional; `OcrText.from_words` rewrites them to
+match the joined text it hands to the detectors.
+
+`recognize` accepts a path or an RGB uint8 array. The PDF handler passes arrays so an
+unredacted page image is never written to disk by the gateway itself.
+
+Selection: DLP_OCR_ENGINE (default `tesseract`), DLP_OCR_LANGS (default `eng+ara`).
+The choice and its evidence are in docs/adr/0002-ocr-engine-and-scanned-pdf-redaction.md.
+"""
+from __future__ import annotations
+
+import os
+from typing import Any, Callable, Sequence, Union
+
+from app.multimodal.visual.types import OcrWord
+
+from .base import OcrUnavailable
+
+ImageInput = Union[str, Any]  # path or numpy.ndarray (H, W, 3) uint8 RGB
+
+DEFAULT_ENGINE = "tesseract"
+DEFAULT_LANGS = "eng+ara"
+
+
+def _as_array(image: ImageInput):
+    import numpy as np
+    if isinstance(image, (str, os.PathLike)):
+        from PIL import Image
+        with Image.open(image) as im:
+            return np.asarray(im.convert("RGB"))
+    arr = np.asarray(image)
+    if arr.ndim == 2:
+        arr = np.stack([arr] * 3, axis=-1)
+    if arr.ndim != 3 or arr.shape[2] != 3 or arr.dtype != np.uint8:
+        raise ValueError("image must be an RGB uint8 array")
+    return arr
+
+
+def _word(text: str, x0: float, y0: float, x1: float, y1: float, conf: float) -> OcrWord | None:
+    text = text.strip()
+    if not text or x1 <= x0 or y1 <= y0:
+        return None
+    return OcrWord(text, (max(0.0, x0), max(0.0, y0), x1, y1), min(1.0, max(0.0, conf)), 0, len(text))
+
+
+def _split_line(text: str, box: Sequence[float], conf: float) -> list[OcrWord]:
+    """Engines that only give line boxes: split into whitespace tokens with boxes proportional
+    to character count. Approximate by design; the redaction writer pads every box."""
+    x0, y0, x1, y1 = box
+    tokens = text.split()
+    total = sum(len(t) for t in tokens) + max(0, len(tokens) - 1)
+    if not tokens or total == 0:
+        return []
+    rtl = any("֐" <= ch <= "ࣿ" for ch in text)
+    width, pos, out = x1 - x0, 0, []
+    for t in tokens:
+        a, b = pos / total, (pos + len(t)) / total
+        bx0, bx1 = (x1 - b * width, x1 - a * width) if rtl else (x0 + a * width, x0 + b * width)
+        w = _word(t, bx0, y0, bx1, y1, conf)
+        if w:
+            out.append(w)
+        pos += len(t) + 1
+    return out
+
+
+def noise_sigma(gray) -> float:
+    """Robust noise estimate: MAD of (image - 3x3 median), on a half-size copy for speed.
+    Office scans sit near 1.5, fax-quality scans above 4, rendered screenshots at 0."""
+    import numpy as np
+    from PIL import ImageFilter
+    if gray.width > 2000:
+        gray = gray.resize((gray.width // 2, gray.height // 2))
+    x = np.asarray(gray, np.int16)
+    d = (x - np.asarray(gray.filter(ImageFilter.MedianFilter(3)), np.int16)).ravel()
+    return float(1.4826 * np.median(np.abs(d - np.median(d))))
+
+
+def denoise_if_noisy(arr, threshold: float):
+    """3x3 median + autocontrast, only for noisy pages. On fax-quality scans it lifted
+    Tesseract's PII read rate from 39% to 92% and cut the slowest page from 64 s to 2 s; on
+    clean Arabic pages it costs accuracy, hence the noise gate (docs/adr/0002-ocr-engine-and-scanned-pdf-redaction.md)."""
+    from PIL import Image, ImageFilter, ImageOps
+    gray = Image.fromarray(arr).convert("L")
+    if noise_sigma(gray) <= threshold:
+        return Image.fromarray(arr)
+    return ImageOps.autocontrast(gray.filter(ImageFilter.MedianFilter(3)))
+
+
+class TesseractEngine:
+    """Tesseract 5 (LSTM) via pytesseract. Word boxes and per-word confidence are native."""
+
+    name = "tesseract"
+
+    def __init__(self, langs: str = DEFAULT_LANGS, psm: int = 3, denoise_sigma: float | None = None) -> None:
+        self.denoise_sigma = float(os.environ.get("DLP_OCR_DENOISE_SIGMA", "3.0")) if denoise_sigma is None else denoise_sigma
+        try:
+            import pytesseract
+            version = str(pytesseract.get_tesseract_version())
+            have = set(pytesseract.get_languages(config=""))
+        except Exception as exc:  # noqa: BLE001 - binary missing, wrong PATH, ...
+            raise OcrUnavailable("tesseract_not_installed") from exc
+        missing = [lang for lang in langs.split("+") if lang not in have]
+        if missing:
+            raise OcrUnavailable("tesseract_language_missing")
+        self._tess = pytesseract
+        self.langs, self.psm, self.version = langs, psm, version
+        self.available = True
+
+    def recognize(self, image: ImageInput) -> Sequence[OcrWord]:
+        arr = _as_array(image)
+        data = self._tess.image_to_data(denoise_if_noisy(arr, self.denoise_sigma), lang=self.langs,
+                                        config=f"--psm {self.psm}", output_type=self._tess.Output.DICT)
+        words: list[OcrWord] = []
+        for i, text in enumerate(data["text"]):
+            conf = float(data["conf"][i])
+            if conf < 0 or not str(text).strip():
+                continue
+            x, y, w, h = (float(data[k][i]) for k in ("left", "top", "width", "height"))
+            ow = _word(str(text), x, y, x + w, y + h, conf / 100.0)
+            if ow:
+                words.append(ow)
+        return words
+
+
+class RapidOcrEngine:
+    """PaddleOCR PP-OCR models on ONNX Runtime (rapidocr_onnxruntime). Line boxes only."""
+
+    name = "rapidocr"
+
+    def __init__(self, **kwargs: Any) -> None:
+        try:
+            from importlib.metadata import version
+            from rapidocr_onnxruntime import RapidOCR
+        except Exception as exc:  # noqa: BLE001
+            raise OcrUnavailable("rapidocr_not_installed") from exc
+        self._ocr = RapidOCR(**kwargs)
+        self.version = version("rapidocr_onnxruntime")
+        self.available = True
+
+    def recognize(self, image: ImageInput) -> Sequence[OcrWord]:
+        arr = _as_array(image)
+        result, _ = self._ocr(arr[:, :, ::-1].copy())   # BGR in
+        words: list[OcrWord] = []
+        for box, text, score in result or []:
+            xs, ys = [p[0] for p in box], [p[1] for p in box]
+            words += _split_line(str(text), (min(xs), min(ys), max(xs), max(ys)), float(score))
+        return words
+
+
+class PaddleOcrEngine:
+    """PaddleOCR 3.x on Paddle Inference. Needs the model hosts reachable on first run."""
+
+    name = "paddleocr"
+
+    def __init__(self, lang: str = "ar") -> None:
+        try:
+            from paddleocr import PaddleOCR
+            import paddleocr as mod
+        except Exception as exc:  # noqa: BLE001
+            raise OcrUnavailable("paddleocr_not_installed") from exc
+        try:
+            self._ocr = PaddleOCR(lang=lang, use_doc_orientation_classify=False,
+                                  use_doc_unwarping=False, use_textline_orientation=False)
+        except Exception as exc:  # noqa: BLE001 - usually the model download
+            raise OcrUnavailable("paddleocr_model_unavailable") from exc
+        self.version = getattr(mod, "__version__", "unknown")
+        self.lang = lang
+        self.available = True
+
+    def recognize(self, image: ImageInput) -> Sequence[OcrWord]:
+        arr = _as_array(image)
+        words: list[OcrWord] = []
+        for res in self._ocr.predict(arr[:, :, ::-1].copy()):
+            r = res.json.get("res", res) if hasattr(res, "json") else res
+            for text, score, poly in zip(r["rec_texts"], r["rec_scores"], r["rec_polys"]):
+                xs, ys = [float(p[0]) for p in poly], [float(p[1]) for p in poly]
+                words += _split_line(str(text), (min(xs), min(ys), max(xs), max(ys)), float(score))
+        return words
+
+
+class DoctrEngine:
+    """docTR (PyTorch) or OnnxTR (same models on ONNX Runtime), whichever is installed."""
+
+    name = "doctr"
+
+    def __init__(self) -> None:
+        predictor: Callable | None = None
+        for module in ("onnxtr.models", "doctr.models"):
+            try:
+                mod = __import__(module, fromlist=["ocr_predictor"])
+                predictor = mod.ocr_predictor(det_arch="fast_base", reco_arch="crnn_vgg16_bn")
+                self.backend = module.split(".")[0]
+                break
+            except ImportError:
+                continue
+            except Exception as exc:  # noqa: BLE001 - model download
+                raise OcrUnavailable("doctr_model_unavailable") from exc
+        if predictor is None:
+            raise OcrUnavailable("doctr_not_installed")
+        self._predict = predictor
+        self.version = self.backend
+        self.available = True
+
+    def recognize(self, image: ImageInput) -> Sequence[OcrWord]:
+        arr = _as_array(image)
+        h, w = arr.shape[:2]
+        page = self._predict([arr]).export()["pages"][0]
+        words: list[OcrWord] = []
+        for block in page["blocks"]:
+            for line in block["lines"]:
+                for wd in line["words"]:
+                    (x0, y0), (x1, y1) = wd["geometry"]
+                    ow = _word(wd["value"], x0 * w, y0 * h, x1 * w, y1 * h, float(wd["confidence"]))
+                    if ow:
+                        words.append(ow)
+        return words
+
+
+ENGINES: dict[str, Callable[..., Any]] = {
+    "tesseract": TesseractEngine,
+    "rapidocr": RapidOcrEngine,
+    "paddleocr": PaddleOcrEngine,
+    "doctr": DoctrEngine,
+}
+
+
+def create_engine(name: str | None = None, **kwargs: Any):
+    """Build the configured engine. Raises OcrUnavailable (never ImportError) on any failure."""
+    name = (name or os.environ.get("DLP_OCR_ENGINE", DEFAULT_ENGINE)).strip().lower()
+    factory = ENGINES.get(name)
+    if factory is None:
+        raise OcrUnavailable("unknown_ocr_engine")
+    if name == "tesseract" and "langs" not in kwargs:
+        kwargs["langs"] = os.environ.get("DLP_OCR_LANGS", DEFAULT_LANGS)
+    return factory(**kwargs)
+
+
+__all__ = ["DoctrEngine", "ENGINES", "PaddleOcrEngine", "RapidOcrEngine", "TesseractEngine", "create_engine"]
