@@ -48,3 +48,11 @@ local-backend/eval/
 *.pem
 *.key
 *.p12
+
+# --- OCR bake-off (local-backend/ocr_bench): generated corpus, MLflow store and reports ---
+# The synthetic corpus holds public test card numbers and example IBANs, which trip push protection.
+local-backend/ocr_bench/data/
+local-backend/ocr_bench/mlartifacts/
+local-backend/ocr_bench/results/
+local-backend/mlruns/
+local-backend/.venv-ocrbench/

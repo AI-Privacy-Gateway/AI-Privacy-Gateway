@@ -7,12 +7,19 @@ detected span. That union is what the image/PDF writer redacts.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import Sequence
 
 from app.multimodal.visual.types import BBox, OcrWord
 
 from .base import OcrEngine, OcrUnavailable
+
+
+#: Invisible bidi controls (LRM/RLM, embeddings, isolates, ALM). Tesseract appends RLM to Latin
+#: words on mixed Arabic/English pages; left in, they split tokens the regex detectors expect
+#: whole (an email followed by U+200F, a card with a mark between digit groups).
+_BIDI_CONTROLS = re.compile("[؜‎‏‪-‮⁦-⁩]")
 
 
 class StubOcrEngine:
@@ -26,15 +33,32 @@ class StubOcrEngine:
         raise OcrUnavailable("ocr")
 
 
+def same_line(a: OcrWord, b: OcrWord) -> bool:
+    """Two consecutive words are on one line when their boxes overlap vertically by at least
+    half the smaller height. Direction-agnostic, so it works for RTL lines and mild skew."""
+    overlap = min(a.bbox[3], b.bbox[3]) - max(a.bbox[1], b.bbox[1])
+    smaller = min(a.bbox[3] - a.bbox[1], b.bbox[3] - b.bbox[1])
+    return overlap >= 0.5 * smaller
+
+
 def normalize_words(words: Sequence[OcrWord]) -> tuple[str, tuple[OcrWord, ...]]:
-    """Join words with one space and make their char offsets describe the joined string."""
+    """Join words (one space inside a line, a newline between lines) and make their char
+    offsets describe the joined string. Line breaks keep a value at the end of one line from
+    fusing with the label at the start of the next ("Ahmed Email" is not a name)."""
     text = ""
     normalized: list[OcrWord] = []
+    prev: OcrWord | None = None
     for word in words:
         if not isinstance(word, OcrWord):
             raise TypeError("OCR engines must return OcrWord values")
-        if text:
-            text += " "
+        clean = _BIDI_CONTROLS.sub("", word.text).strip()
+        if not clean:
+            continue
+        if clean != word.text:
+            word = replace(word, text=clean, char_end=word.char_start + len(clean))
+        if prev is not None:
+            text += " " if same_line(prev, word) else "\n"
+        prev = word
         start = len(text)
         text += word.text
         normalized.append(replace(word, char_start=start, char_end=len(text)))

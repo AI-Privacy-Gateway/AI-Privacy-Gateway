@@ -289,8 +289,9 @@ npm run lint
 ### Limitations
 
 - Replies are restored in the page only (not on the wire); `[REDACTED:TYPE]` values that are not stored stay redacted.
-- Images and scanned PDFs are blocked while `DLP_OCR_ENABLED` is off (the default). F3 adds the
-  OCR path behind that flag; until it lands, the scaffold still fails closed.
+- Images and scanned PDFs are blocked while `DLP_OCR_ENABLED` is off (the default). With the flag
+  on, scanned PDF pages are OCR'd, redacted on the image and flattened (ADR 0002); standalone
+  images still fail closed until the image handler lands.
 - ChatGPT/Gemini change request formats without notice; re-verify on real traffic after updates.
 
 ### Timing logs
@@ -661,7 +662,7 @@ File type is decided by **content**, not the extension (a zip holding `word/docu
 Word and Excel output is also **scrubbed of metadata**: thumbnails, reviewer lists, custom and application properties, and author names are removed or blanked. Images cannot be read while `DLP_OCR_ENABLED` is off, so `DLP_IMAGE_POLICY` decides what happens to them (blocked by default); F3's OCR path is behind the flag. Parts the scanner cannot read (charts, SmartArt) are blocked unless `DLP_OOXML_PARTS=warn`, and even then a raw scan of every package part still blocks card numbers, keys and similar hard evidence.
 
 **Fail-closed rules:**
-- Scanned/image-only PDFs and standalone images → rejected while `DLP_OCR_ENABLED` is off (F3 scaffold)
+- Scanned/image-only PDFs and standalone images → rejected while `DLP_OCR_ENABLED` is off. Flag on: scanned PDF pages are OCR'd, redacted on the raster and replaced by an image-only page; a page that is unreadable (`ocr_low_confidence`, `ocr_no_text_found`), too large or one of too many is blocked, and the output is OCR'd again and blocked on any surviving finding ([ADR 0002](docs/adr/0002-ocr-engine-and-scanned-pdf-redaction.md))
 - Failed critical detector → no output file
 - Masked file re-read and residual-scanned
 - `strict=True` blocks when coverage is incomplete; for files this is on by default (`DLP_FILE_STRICT`), so a file is never returned while Tier 2 was down
@@ -1706,7 +1707,13 @@ process start (or in `create_app()` for the cloud), so it cannot change mid-requ
 | `DLP_FILE_STRICT` | `true` | `/process_file` returns 422 instead of a file when any detector tier was degraded (e.g. Tier 2 down: names would go out unmasked). Set `false` to allow degraded files with the `X-DLP-Degraded` header. |
 | `DLP_MAX_TEXT_CHARS` | 200000 | Max text length for `/mask` and `/detect` |
 | `DLP_IMAGE_POLICY` | `default` | Standalone images and images embedded in Word/Excel cannot be read while OCR is off, so they are blocked by default. `warn` lets them through with the `image_not_inspected` warning; `block` also refuses documents that contain images. A cloud tenant setting can override it. |
-| `DLP_OCR_ENABLED` | false | F3: enable OCR and visual PII. With the flag off, images and scanned pages keep their existing fail-closed rejections. The OCR engine is an optional extra and is imported lazily. |
+| `DLP_OCR_ENABLED` | false | F3: enable OCR and visual PII. With the flag off, images and scanned pages keep their existing fail-closed rejections. The OCR engine is an optional extra (`local-backend/requirements-ocr.txt` + the `tesseract` binary with `eng`/`ara`) and is imported lazily. |
+| `DLP_OCR_ENGINE` / `DLP_OCR_LANGS` | `tesseract` / `eng+ara` | OCR engine (`tesseract`, `rapidocr`, `paddleocr`, `doctr`) and Tesseract languages. Choice and evidence: ADR 0002, `local-backend/ocr_bench/`. |
+| `DLP_OCR_DPI` / `DLP_OCR_MAX_PIXELS` / `DLP_OCR_MAX_PAGES` | `300` / `40000000` / `50` | Render resolution for OCR and the redacted page; pixel cap per page (big pages render at a lower dpi, under 100 dpi is blocked); scanned pages per file before `ocr_too_many_pages`. |
+| `DLP_OCR_MIN_WORD_CONFIDENCE` / `DLP_OCR_MAX_LOW_CONFIDENCE_RATIO` / `DLP_OCR_MIN_MEAN_CONFIDENCE` | `0.5` / `0.15` / `0.6` | Words under the first are blacked out; a page with more unreadable words than the ratio, or a lower mean, is blocked (`ocr_low_confidence`). |
+| `DLP_OCR_DIGIT_GUARD` | `9` | On OCR pages, black out every digit run of at least this many digits even when no detector fired (OCR misreads break card/IBAN checksums). `0` turns it off. |
+| `DLP_OCR_DENOISE_SIGMA` | `3.0` | Tesseract: apply a 3×3 median filter when the page's noise estimate is above this (fax-quality scans). |
+| `DLP_OCR_VERIFY_VIEWS` | `standard,denoised` | How the redacted output is re-read before it is released. `standard` alone halves verification time. |
 | `DLP_GATEWAY_ENABLED` | false | F6: enable the OpenAI-compatible `/v1/chat/completions` gateway. With the flag off the route returns 501 before reading credentials; the F6 scaffold still returns 501 (not implemented) when on. |
 | `DLP_OTEL_ENABLED` | false | F8: install JSON logging and tracing, and mount `/metrics`. Off means no SDK import, no exporter, no log-handler change and no metrics route. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | OTLP endpoint used only when `DLP_OTEL_ENABLED` is on and the optional SDK is installed. Unset uses the SDK default (`localhost:4317`). |
