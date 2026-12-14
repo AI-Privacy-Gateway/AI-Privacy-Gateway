@@ -381,7 +381,8 @@ jobs:
       - name: Start PostgreSQL and verify cloud container
         run: |
           set -euo pipefail
-          run_id="${GITHUB_SHA}-${GITHUB_RUN_ID}"
+          # Keep Docker DNS names below the 63-character IDNA label limit.
+          run_id="${GITHUB_RUN_ID}"
           network="doppel-ci-${run_id}"
           postgres="doppel-postgres-ci-${run_id}"
           app="doppel-cloud-ci-${run_id}"
