@@ -1,4 +1,4 @@
-# Cloud control plane: FastAPI, SQLAlchemy/Alembic and PostgreSQL. No torch or model runtime.
+# Cloud service dependencies: SQLAlchemy/Alembic and PostgreSQL. No torch or model runtime.
 # Install from this directory so the editable path below resolves:
 #   cd cloud-backend && .venv/bin/pip install -r requirements.txt
 fastapi>=0.115

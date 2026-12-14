@@ -26,6 +26,8 @@ This directory records the implementation and audit history for Fast CI, Integra
 |---|---|
 | [05d-security-triage-and-enforcement-policy.md](05d-security-triage-and-enforcement-policy.md) | Consolidated findings, record/package/component distinctions, owner status, and proposed future enforcement |
 | [F01-final-implementation-audit.md](F01-final-implementation-audit.md) | Final local implementation audit, verified corrections, validation evidence, defects, and F02 readiness |
+| [F02-01-gitleaks-hosted-failure.md](F02-01-gitleaks-hosted-failure.md) | PR #3 hosted Gitleaks failure investigation and checksum false-positive remediation |
+| [F02-02-gitleaks-testing-branch-investigation.md](F02-02-gitleaks-testing-branch-investigation.md) | PR #6 hosted Gitleaks failure on testing and sanitized remediation evidence |
 | [hosted-validation-and-branch-protection.md](hosted-validation-and-branch-protection.md) | Hosted-run observation checklist and recommended required status checks |
 
 ## Current boundaries
