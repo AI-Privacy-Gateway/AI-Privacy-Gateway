@@ -11,8 +11,8 @@
 
 | Tool | Pinned version | Installation | Integrity verification |
 |---|---:|---|---|
-| Hadolint | 2.16.1 | Official Linux x86-64 release binary | GitHub API SHA-256: `a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244`; CI downloads `hadolint-linux-x86_64` and `checksums.sha256` |
-| Trivy | 0.77.0 | Official Linux 64-bit release archive | GitHub API SHA-256: `c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6`; CI downloads the versioned archive and release checksum file |
+| Hadolint | 2.16.1 | Official Linux x86-64 release binary | Official release SHA-256 for `hadolint-linux-x86_64`: `a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244`; CI downloads the asset and `checksums.sha256` |
+| Trivy | 0.77.0 | Official Linux 64-bit release archive | Official release SHA-256 for `trivy_0.77.0_Linux-64bit.tar.gz`: `c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6`; CI downloads the versioned archive and release checksum file |
 
 Hadolint is a lightweight standalone binary and does not install application or ML dependencies. Trivy is a standalone binary. Trivy vulnerability data comes from `ghcr.io/aquasecurity/trivy-db:2` (the official advisory database OCI repository). It updates by default; no `--skip-update` or unavailable/offline database mode is used. CI restores a keyed cache under `~/.cache/trivy`, with a pinned prefix and run-specific key. Required network access includes GitHub release assets, GHCR database access, and Docker Engine for local image access. Disk use is bounded by the 30-minute Trivy timeout and cache; the local Torch image required disk-backed temporary storage rather than the smaller `/tmp` tmpfs.
 

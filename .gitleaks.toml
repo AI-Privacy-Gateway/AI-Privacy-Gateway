@@ -4,6 +4,13 @@ title = "Doppel secret scanning"
 useDefault = true
 
 [[allowlists]]
+description = "Official Hadolint and Trivy release checksums are public integrity metadata in this immutable documentation commit."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["b6984aa66b7ec8cbefe74e88c1890d961c04704c"]
+paths = ['''^docs/ci/07b-container-security-scanning\.md$''']
+
+[[allowlists]]
 description = "FastAPI package description is a generic-api-key rule false positive in this immutable requirements commit."
 targetRules = ["generic-api-key"]
 condition = "AND"
