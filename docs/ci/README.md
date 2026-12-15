@@ -31,6 +31,7 @@ This directory records the implementation and audit history for Fast CI, Integra
 | [F02-03-trivy-cli-compatibility.md](F02-03-trivy-cli-compatibility.md) | Trivy 0.77.0 CLI compatibility investigation and correction |
 | [F02-hosted-validation-results.md](F02-hosted-validation-results.md) | Final PR #6 hosted run, job, step, performance, and F02 acceptance evidence |
 | [hosted-validation-and-branch-protection.md](hosted-validation-and-branch-protection.md) | Hosted-run observation checklist and recommended required status checks |
+| [F03-branch-protection-plan.md](F03-branch-protection-plan.md) | Read-only governance audit, proposed branch matrix, activation runbook, and verification plan |
 
 ## Current boundaries
 
@@ -38,3 +39,4 @@ This directory records the implementation and audit history for Fast CI, Integra
 - Vulnerability findings are report-only; scanner execution and result-classification failures remain blocking. Final PR #6 workflow statuses are recorded in [F02-hosted-validation-results.md](F02-hosted-validation-results.md); raw hosted logs were inaccessible, so exact test counts, scan summaries, cache hits, and printed runtime values are not asserted.
 - No dependency upgrade, new scanner, external test execution, Deep Testing activation, deployment, release automation, or remote branch-protection change is authorized by these reports.
 - Local validations are not GitHub-hosted execution. Use the hosted runbook to establish runner behavior and branch-protection state.
+- F03 is planning-only. Remote protection/rulesets and check-run App identity were not verified because unauthenticated GitHub API access was rate-limited; no protection state is claimed active or absent. See [F03-branch-protection-plan.md](F03-branch-protection-plan.md) for owner decisions and activation gates.
