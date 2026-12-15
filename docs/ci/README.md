@@ -28,11 +28,13 @@ This directory records the implementation and audit history for Fast CI, Integra
 | [F01-final-implementation-audit.md](F01-final-implementation-audit.md) | Final local implementation audit, verified corrections, validation evidence, defects, and F02 readiness |
 | [F02-01-gitleaks-hosted-failure.md](F02-01-gitleaks-hosted-failure.md) | PR #3 hosted Gitleaks failure investigation and checksum false-positive remediation |
 | [F02-02-gitleaks-testing-branch-investigation.md](F02-02-gitleaks-testing-branch-investigation.md) | PR #6 hosted Gitleaks failure on testing and sanitized remediation evidence |
+| [F02-03-trivy-cli-compatibility.md](F02-03-trivy-cli-compatibility.md) | Trivy 0.77.0 CLI compatibility investigation and correction |
+| [F02-hosted-validation-results.md](F02-hosted-validation-results.md) | Final PR #6 hosted run, job, step, performance, and F02 acceptance evidence |
 | [hosted-validation-and-branch-protection.md](hosted-validation-and-branch-protection.md) | Hosted-run observation checklist and recommended required status checks |
 
 ## Current boundaries
 
 - Fast CI and Integration CI are the only workflows in this implementation scope. `testing-gate.yml` remains unchanged.
-- Vulnerability findings are report-only; scanner execution and result-classification failures remain blocking.
+- Vulnerability findings are report-only; scanner execution and result-classification failures remain blocking. Final PR #6 workflow statuses are recorded in [F02-hosted-validation-results.md](F02-hosted-validation-results.md); raw hosted logs were inaccessible, so exact test counts, scan summaries, cache hits, and printed runtime values are not asserted.
 - No dependency upgrade, new scanner, external test execution, Deep Testing activation, deployment, release automation, or remote branch-protection change is authorized by these reports.
 - Local validations are not GitHub-hosted execution. Use the hosted runbook to establish runner behavior and branch-protection state.
