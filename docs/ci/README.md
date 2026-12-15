@@ -30,6 +30,7 @@ This directory records the implementation and audit history for Fast CI, Integra
 | [F02-02-gitleaks-testing-branch-investigation.md](F02-02-gitleaks-testing-branch-investigation.md) | PR #6 hosted Gitleaks failure on testing and sanitized remediation evidence |
 | [F02-03-trivy-cli-compatibility.md](F02-03-trivy-cli-compatibility.md) | Trivy 0.77.0 CLI compatibility investigation and correction |
 | [F02-hosted-validation-results.md](F02-hosted-validation-results.md) | Final PR #6 hosted run, job, step, performance, and F02 acceptance evidence |
+| [F02-04-website-build-investigation.md](F02-04-website-build-investigation.md) | Fast CI website build failures, local reproduction, and unresolved hosted cause |
 | [hosted-validation-and-branch-protection.md](hosted-validation-and-branch-protection.md) | Hosted-run observation checklist and recommended required status checks |
 | [F03-branch-protection-plan.md](F03-branch-protection-plan.md) | Read-only governance audit, proposed branch matrix, activation runbook, and verification plan |
 
