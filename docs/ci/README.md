@@ -34,10 +34,20 @@ This directory records the implementation and audit history for Fast CI, Integra
 | [hosted-validation-and-branch-protection.md](hosted-validation-and-branch-protection.md) | Hosted-run observation checklist and recommended required status checks |
 | [F03-branch-protection-plan.md](F03-branch-protection-plan.md) | Read-only governance audit, proposed branch matrix, activation runbook, and verification plan |
 
+## Engineering handover
+
+| Document | Purpose |
+|---|---|
+| [F04-final-engineering-handover.md](F04-final-engineering-handover.md) | Consolidated architecture, implementation status, security and hosted evidence, limitations, acceptance matrix, and F04A/F04B boundary |
+| [developer-ci-guide.md](developer-ci-guide.md) | Branch, pull request, workflow selection, local reproduction, gate interpretation, and escalation guidance |
+| [ci-troubleshooting-runbook.md](ci-troubleshooting-runbook.md) | Evidence-led troubleshooting for scanner, build, database, API, report, and workflow failures |
+
 ## Current boundaries
 
 - Fast CI and Integration CI are the only workflows in this implementation scope. `testing-gate.yml` remains unchanged.
+- Fast CI and Integration CI implementation are complete within the approved scope. The engineering handover is consolidated in [F04-final-engineering-handover.md](F04-final-engineering-handover.md); this does not mean branch protection, external testing, remediation, Deep Testing, release automation, or deployment is active or complete.
 - Vulnerability findings are report-only; scanner execution and result-classification failures remain blocking. Final PR #6 workflow statuses are recorded in [F02-hosted-validation-results.md](F02-hosted-validation-results.md); raw hosted logs were inaccessible, so exact test counts, scan summaries, cache hits, and printed runtime values are not asserted.
+- The latest website investigation is [F02-04-website-build-investigation.md](F02-04-website-build-investigation.md): Fast CI #15/#17 failed at the website production-build step, #16/#18 succeeded, and the hosted cause remains unresolved.
 - No dependency upgrade, new scanner, external test execution, Deep Testing activation, deployment, release automation, or remote branch-protection change is authorized by these reports.
 - Local validations are not GitHub-hosted execution. Use the hosted runbook to establish runner behavior and branch-protection state.
 - F03 is planning-only. Remote protection/rulesets and check-run App identity were not verified because unauthenticated GitHub API access was rate-limited; no protection state is claimed active or absent. See [F03-branch-protection-plan.md](F03-branch-protection-plan.md) for owner decisions and activation gates.
