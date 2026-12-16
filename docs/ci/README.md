@@ -14,6 +14,12 @@ A PR to `development` runs Fast CI only. The active `development` merge queue ru
 
 Third-party actions are pinned to full commit SHAs. `.github/dependabot.yml` sends weekly updates for GitHub Actions, pip manifests, and npm lockfiles. Downloaded tools (Actionlint, Gitleaks, Hadolint, Trivy) are version-pinned and checksum-verified; Python scanner pins live in `.github/requirements-ci.txt`. Caches are keyed by dependency files, separate BuildKit scopes, and the daily Trivy database key.
 
+## F3 OCR CI records
+
+| Record | Scope |
+|---|---|
+| [09-f3-ocr-integration-baseline.md](09-f3-ocr-integration-baseline.md) | F3 OCR integration ancestry, CI preservation, baseline checks, and gaps |
+
 ## What runs where
 
 ### Fast CI
