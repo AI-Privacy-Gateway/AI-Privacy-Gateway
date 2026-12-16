@@ -9,6 +9,8 @@ Fail-closed rules (success=False, no output file left behind):
   * a handler cannot apply an edit, or the file changed between scan and write
   * the re-read output still contains hard-evidence PII (residual scan, plus a raw scan of
     every OOXML part for docx/xlsx)
+  * OCR (F3): the redacted raster pages, OCR'd again with every verification view, still
+    contain hard-evidence PII or anything the detectors would mask
   * `strict=True` and any detector tier was degraded (coverage incomplete)
 """
 from __future__ import annotations
@@ -23,6 +25,7 @@ from typing import Callable, Optional
 
 from dlp_core.detection import DetectionResult
 from dlp_core.masker import OffsetMasker
+from dlp_core.policy import Action
 from dlp_core.segments import DetectionBlocked, SegmentMasker
 
 from app.fsutil import unlink_quiet
@@ -30,6 +33,7 @@ from app.multimodal import ooxml
 from app.multimodal.file_type_detector import detect_file_type
 from app.multimodal.handlers import get_handler, zip_raw_scan
 from app.multimodal.ocr import ocr_enabled
+from app.multimodal.ocr.redact import guarded_digit_runs_in_text
 
 # ── Timing diagnostics (metadata only, never document contents or PII) ──
 _LOG = logging.getLogger("doppel.timing")
@@ -58,6 +62,7 @@ class MultimodalPipeline:
         if detect is None or masker is None or residual is None:
             from app.pipeline.engine import _masker, detect_file as _detect, residual_scan
             detect, masker, residual = detect or _detect, masker or _masker, residual or residual_scan
+        self._detect = detect
         self._segmenter = SegmentMasker(detect, masker, max_batch_chars=max_batch_chars)
         self._residual = residual
         self._strict = strict
@@ -112,7 +117,8 @@ class MultimodalPipeline:
             return self._fail(ftype, f"parse_failed:{code}")
 
         blockers = list(extraction.blockers)
-        if policy == "block" and "images_not_inspected" in extraction.warnings:
+        if policy == "block" and ("images_not_inspected" in extraction.warnings
+                                  or "ocr_applied" in extraction.warnings):   # `block` refuses any document with images
             blockers.append("images_present")
         # picture names / alt text are metadata, not body text: an image-only document has no text
         has_text = any(s.text.strip() for s in extraction.segments
@@ -170,14 +176,40 @@ class MultimodalPipeline:
 
     def _verify(self, handler, out: str, ftype: str) -> list[dict]:
         try:
-            masked = handler.extract(out)
+            extract = getattr(handler, "extract_for_verify", handler.extract)
+            masked = extract(out)
             text = "\n".join(s.text for s in masked.segments)
             leaks = list(self._residual(text))
             if ftype in ("word", "excel"):
                 leaks += zip_raw_scan(out)
+            leaks += self._verify_ocr(masked)
             return leaks
         except Exception as exc:  # noqa: BLE001
             return [{"type": "VERIFY_ERROR", "reason": f"could not re-read masked file ({type(exc).__name__})"}]
+
+    def _verify_ocr(self, masked) -> list[dict]:
+        """Run the detectors over the re-OCR'd text of redacted raster pages.
+
+        The residual scanner only knows checksum-backed types, so a name or phone number that
+        survived on the image would pass it. Raster pages carry no surrogates (redactions are
+        solid boxes), so anything the detectors would mask in their re-read text is a miss and
+        blocks the file. Findings carry the label only, never the text."""
+        ocr_text = "\n".join(s.text for s in masked.segments
+                             if isinstance(s.key, tuple) and s.key and s.key[0] == "ocr" and s.text.strip())
+        if not ocr_text:
+            return []
+        _t0 = time.perf_counter()
+        result = self._detect(ocr_text)
+        if result.blocked:
+            return [{"type": "VERIFY_ERROR", "reason": "critical detector failed while verifying OCR pages"}]
+        leaks = [{"type": "OCR_RESIDUAL", "label": m.label, "reason": f"{m.label} still readable on a redacted page"}
+                 for m in result.merged if m.action != Action.KEEP]
+        runs = guarded_digit_runs_in_text(ocr_text)
+        if runs:
+            leaks.append({"type": "OCR_DIGIT_RUN", "count": runs,
+                          "reason": "long digit run still readable on a redacted page"})
+        _log_timing("file.verify_ocr", _t0, chars=len(ocr_text), leak_count=len(leaks))
+        return leaks
 
     @staticmethod
     def _fail(ftype: str, error: str, *, blockers=None, warnings=None, degraded=False, uncovered=()) -> dict:
