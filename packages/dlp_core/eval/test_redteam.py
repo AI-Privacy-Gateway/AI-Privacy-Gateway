@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = [pytest.mark.security, pytest.mark.contract]
+
 from dlp_core.eval.attacks import (
     AttackCase,
     AttackFormatError,

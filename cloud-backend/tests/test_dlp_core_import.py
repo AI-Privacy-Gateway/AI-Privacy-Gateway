@@ -12,7 +12,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 _CLOUD_REQUIREMENTS = Path(__file__).resolve().parents[1] / "requirements.txt"
+
+pytestmark = pytest.mark.contract
 
 
 def test_cloud_requirements_do_not_install_a_model_runtime():

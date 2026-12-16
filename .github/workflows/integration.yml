@@ -1,0 +1,481 @@
+name: Integration CI
+
+on:
+  push:
+    branches: [development, testing, main]
+  pull_request:
+    branches: [testing, main]
+  workflow_dispatch:
+
+concurrency:
+  group: integration-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+  TRIVY_VERSION: "0.77.0"
+
+jobs:
+  local-integration:
+    name: local-integration (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies (CPU-only torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Smoke test local API readiness
+        working-directory: local-backend
+        env:
+          DLP_VAULT_PERSIST: "false"
+          DLP_FILE_STRICT: "false"
+          DLP_TIER2_ENABLED: "false"
+          DLP_WARM_TIER2: "false"
+          DLP_OTEL_ENABLED: "false"
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/local-uvicorn.log"
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 18765 >"$log" 2>&1 &
+          pid=$!
+          cleanup() {
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --show-error http://127.0.0.1:18765/health >"$RUNNER_TEMP/local-health.json" 2>/dev/null; then
+              if python3 - "$RUNNER_TEMP/local-health.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], "r", encoding="utf-8") as handle:
+              body = json.load(handle)
+          raise SystemExit(0 if body.get("status") == "ok" and body.get("service") == "pii-gateway-backend" else 1)
+          PY
+              then
+                ready=true
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "local API readiness smoke failed"
+            sed -n '1,120p' "$log"
+            exit 1
+          fi
+          echo "local API readiness smoke passed"
+      - name: Run integration tests
+        working-directory: local-backend
+        env:
+          DLP_VAULT_PERSIST: "false"
+          DLP_FILE_STRICT: "false"
+        run: python -m pytest -q --strict-markers -m "postgres or integration or contract"
+
+  cloud-integration:
+    name: cloud-integration (pytest + postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: doppel
+          POSTGRES_PASSWORD: doppel
+          POSTGRES_DB: doppel_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U doppel"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            cloud-backend/requirements.txt
+            packages/dlp_core/pyproject.toml
+      - name: Install dependencies
+        working-directory: cloud-backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run integration tests
+        working-directory: cloud-backend
+        env:
+          TEST_POSTGRES_URL: postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test
+        run: python -m pytest -q --strict-markers -m "postgres or integration or contract" --junitxml=integration-results.xml
+      - name: Verify PostgreSQL test executed
+        working-directory: cloud-backend
+        env:
+          JUNIT_PATH: integration-results.xml
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+
+          path = os.environ.get("JUNIT_PATH", "")
+          if not path:
+              print("PostgreSQL execution verification could not find JUNIT_PATH")
+              sys.exit(1)
+
+          try:
+              root = ET.parse(path).getroot()
+          except (OSError, ET.ParseError) as exc:
+              print(f"PostgreSQL execution verification could not parse JUnit XML: {exc}")
+              sys.exit(1)
+
+          matches = []
+          for case in root.iter("testcase"):
+              if case.get("name") == "test_postgres_end_to_end":
+                  matches.append(case)
+
+          if len(matches) != 1:
+              print(f"expected exactly one PostgreSQL test case, found {len(matches)}")
+              sys.exit(1)
+
+          case = matches[0]
+          bad = [child.tag for child in case if child.tag in ("failure", "error", "skipped")]
+          if bad:
+              print("PostgreSQL test did not execute successfully:", ", ".join(bad))
+              sys.exit(1)
+
+          print("PostgreSQL test executed successfully:", case.get("classname", ""), case.get("name", ""))
+          PY
+      - name: Verify fresh PostgreSQL migration lifecycle
+        working-directory: cloud-backend
+        env:
+          DATABASE_URL: postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test
+        run: |
+          set -euo pipefail
+          python -m alembic upgrade head
+          python - <<'PY'
+          from alembic.autogenerate import compare_metadata
+          from alembic.migration import MigrationContext
+          from alembic.script import ScriptDirectory
+          from alembic.config import Config
+          from sqlalchemy import create_engine
+
+          from app.db import Base, database_url
+
+          config = Config("alembic.ini")
+          heads = set(ScriptDirectory.from_config(config).get_heads())
+          engine = create_engine(database_url())
+          with engine.connect() as conn:
+              current = set(MigrationContext.configure(conn).get_current_heads())
+              differences = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+          engine.dispose()
+
+          if not heads:
+              raise SystemExit("Alembic migration head verification found no head")
+          if current != heads:
+              raise SystemExit(f"migration revision mismatch: current={sorted(current)} expected={sorted(heads)}")
+          if differences:
+              raise SystemExit(f"PostgreSQL schema differs from models: {differences}")
+          print("migration head verified:", ", ".join(sorted(heads)))
+          print("PostgreSQL model metadata comparison passed")
+          PY
+          python -m alembic upgrade head
+          python - <<'PY'
+          from alembic.migration import MigrationContext
+          from alembic.script import ScriptDirectory
+          from alembic.config import Config
+          from sqlalchemy import create_engine
+
+          from app.db import database_url
+
+          config = Config("alembic.ini")
+          heads = set(ScriptDirectory.from_config(config).get_heads())
+          engine = create_engine(database_url())
+          with engine.connect() as conn:
+              current = set(MigrationContext.configure(conn).get_current_heads())
+          engine.dispose()
+          if current != heads:
+              raise SystemExit(f"repeat migration revision mismatch: current={sorted(current)} expected={sorted(heads)}")
+          print("repeat migration completed without revision drift")
+          PY
+      - name: Smoke test cloud API readiness
+        working-directory: cloud-backend
+        env:
+          DATABASE_URL: postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test
+          CLOUD_ADMIN_API_KEY: "ci-admin-key-ci-admin-key-0001"
+          CLOUD_ENROLL_KEY: "ci-enroll-key-ci-enroll-key-0001"
+          CLOUD_COPILOT_ENABLED: "false"
+          CLOUD_INSIGHTS_ENABLED: "false"
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/cloud-uvicorn.log"
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 18000 >"$log" 2>&1 &
+          pid=$!
+          cleanup() {
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --show-error http://127.0.0.1:18000/health >"$RUNNER_TEMP/cloud-health.json" 2>/dev/null; then
+              if python3 - "$RUNNER_TEMP/cloud-health.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], "r", encoding="utf-8") as handle:
+              body = json.load(handle)
+          raise SystemExit(0 if body.get("status") == "ok" and body.get("service") == "cloud-control-plane" else 1)
+          PY
+              then
+                ready=true
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "cloud API readiness smoke failed"
+            sed -n '1,120p' "$log"
+            exit 1
+          fi
+          echo "cloud API readiness smoke passed"
+
+  local-container:
+    name: local-container (docker build + smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build local backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./local-backend/Dockerfile
+          load: true
+          push: false
+          tags: doppel-local-ci:${{ github.sha }}
+          cache-from: type=gha,scope=doppel-local-container
+          cache-to: type=gha,mode=max,scope=doppel-local-container
+      - name: Inspect local backend image
+        run: |
+          set -euo pipefail
+          docker image inspect doppel-local-ci:${{ github.sha }} --format 'repo={{index .RepoTags 0}} size={{.Size}} id={{.Id}}'
+      - name: Restore Trivy vulnerability database cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-v0.77.0-${{ github.run_id }}
+          restore-keys: trivy-db-v0.77.0-
+      - name: Install checksum-verified Trivy and scan local image
+        run: |
+          set -euo pipefail
+          asset="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          base_url="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$RUNNER_TEMP/$asset"
+          curl --fail --silent --show-error --location "$base_url/trivy_${TRIVY_VERSION}_checksums.txt" --output "$RUNNER_TEMP/trivy-checksums.txt"
+          (cd "$RUNNER_TEMP" && grep "  $asset$" trivy-checksums.txt | sha256sum --check)
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/trivy" trivy
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+          python .github/scripts/container_security_report.py verify-trivy --executable "$RUNNER_TEMP/trivy/trivy" --expected-version "$TRIVY_VERSION"
+          PATH="$RUNNER_TEMP/trivy:$PATH" python .github/scripts/container_security_report.py trivy --image "doppel-local-ci:${{ github.sha }}" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --timeout 900
+      - name: Start and verify local backend container
+        run: |
+          set -euo pipefail
+          name="doppel-local-ci-${GITHUB_SHA}-${GITHUB_RUN_ID}"
+          cleanup() {
+            docker rm -f "$name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d --name "$name" \
+            -p 18766:8765 \
+            -e DLP_VAULT_PERSIST=false \
+            -e DLP_FILE_STRICT=false \
+            -e DLP_TIER2_ENABLED=false \
+            -e DLP_WARM_TIER2=false \
+            -e DLP_OTEL_ENABLED=false \
+            doppel-local-ci:${{ github.sha }}
+          ready=false
+          for _ in $(seq 1 60); do
+            if ! docker inspect -f '{{.State.Running}}' "$name" | grep -qx true; then
+              echo "local container exited unexpectedly"
+              docker logs "$name" 2>&1 | sed -n '1,160p'
+              exit 1
+            fi
+            if curl --fail --silent --show-error http://127.0.0.1:18766/health >"$RUNNER_TEMP/local-container-health.json" 2>/dev/null; then
+              if python3 - "$RUNNER_TEMP/local-container-health.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], "r", encoding="utf-8") as handle:
+              body = json.load(handle)
+          raise SystemExit(0 if body.get("status") == "ok" and body.get("service") == "pii-gateway-backend" and body.get("version") == "1.0.0" else 1)
+          PY
+              then
+                ready=true
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "local container readiness timeout"
+            docker logs "$name" 2>&1 | sed -n '1,160p'
+            exit 1
+          fi
+          echo "local container readiness passed"
+
+  cloud-container:
+    name: cloud-container (docker build + postgres + smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build cloud backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./cloud-backend/Dockerfile
+          load: true
+          push: false
+          tags: doppel-cloud-ci:${{ github.sha }}
+          cache-from: type=gha,scope=doppel-cloud-container
+          cache-to: type=gha,mode=max,scope=doppel-cloud-container
+      - name: Inspect cloud backend image
+        run: |
+          set -euo pipefail
+          docker image inspect doppel-cloud-ci:${{ github.sha }} --format 'repo={{index .RepoTags 0}} size={{.Size}} id={{.Id}}'
+      - name: Restore Trivy vulnerability database cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-v0.77.0-${{ github.run_id }}
+          restore-keys: trivy-db-v0.77.0-
+      - name: Install checksum-verified Trivy and scan cloud image
+        run: |
+          set -euo pipefail
+          asset="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          base_url="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$RUNNER_TEMP/$asset"
+          curl --fail --silent --show-error --location "$base_url/trivy_${TRIVY_VERSION}_checksums.txt" --output "$RUNNER_TEMP/trivy-checksums.txt"
+          (cd "$RUNNER_TEMP" && grep "  $asset$" trivy-checksums.txt | sha256sum --check)
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/trivy" trivy
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+          python .github/scripts/container_security_report.py verify-trivy --executable "$RUNNER_TEMP/trivy/trivy" --expected-version "$TRIVY_VERSION"
+          PATH="$RUNNER_TEMP/trivy:$PATH" python .github/scripts/container_security_report.py trivy --image "doppel-cloud-ci:${{ github.sha }}" --cache-dir "$HOME/.cache/trivy" --db-repository ghcr.io/aquasecurity/trivy-db:2 --timeout 900
+      - name: Start PostgreSQL and verify cloud container
+        run: |
+          set -euo pipefail
+          # Keep Docker DNS names below the 63-character IDNA label limit.
+          run_id="${GITHUB_RUN_ID}"
+          network="doppel-ci-${run_id}"
+          postgres="doppel-postgres-ci-${run_id}"
+          app="doppel-cloud-ci-${run_id}"
+          db_url="postgresql+psycopg://doppel:doppel@${postgres}:5432/doppel_test"
+          cleanup() {
+            docker rm -f "$app" >/dev/null 2>&1 || true
+            docker rm -f "$postgres" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker network create "$network"
+          docker run -d --name "$postgres" --network "$network" \
+            -e POSTGRES_USER=doppel \
+            -e POSTGRES_PASSWORD=doppel \
+            -e POSTGRES_DB=doppel_test \
+            postgres:16
+          ready=false
+          for _ in $(seq 1 60); do
+            if docker exec "$postgres" pg_isready -U doppel -d doppel_test >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            if ! docker inspect -f '{{.State.Running}}' "$postgres" | grep -qx true; then
+              echo "PostgreSQL container exited unexpectedly"
+              docker logs "$postgres" 2>&1 | sed -n '1,160p'
+              exit 1
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "PostgreSQL readiness timeout"
+            docker logs "$postgres" 2>&1 | sed -n '1,160p'
+            exit 1
+          fi
+          docker run --rm --network "$network" \
+            -e DATABASE_URL="$db_url" \
+            doppel-cloud-ci:${{ github.sha }} \
+            python -m alembic upgrade head
+          docker run --rm --network "$network" \
+            -e DATABASE_URL="$db_url" \
+            doppel-cloud-ci:${{ github.sha }} \
+            python -c 'import os; from alembic.config import Config; from alembic.migration import MigrationContext; from alembic.script import ScriptDirectory; from sqlalchemy import create_engine; url=os.environ["DATABASE_URL"]; config=Config("alembic.ini"); heads=set(ScriptDirectory.from_config(config).get_heads()); engine=create_engine(url); conn=engine.connect(); current=set(MigrationContext.configure(conn).get_current_heads()); conn.close(); engine.dispose(); print("container migration head verified:", ", ".join(sorted(heads))); assert heads and current == heads, f"migration head mismatch: current={sorted(current)} expected={sorted(heads)}"'
+          docker run --rm --network "$network" \
+            -e DATABASE_URL="$db_url" \
+            doppel-cloud-ci:${{ github.sha }} \
+            python -m alembic upgrade head
+          docker run -d --name "$app" --network "$network" -p 18001:8000 \
+            -e DATABASE_URL="$db_url" \
+            -e CLOUD_ADMIN_API_KEY="ci-admin-key-ci-admin-key-0001" \
+            -e CLOUD_ENROLL_KEY="ci-enroll-key-ci-enroll-key-0001" \
+            -e CLOUD_COPILOT_ENABLED=false \
+            -e CLOUD_INSIGHTS_ENABLED=false \
+            doppel-cloud-ci:${{ github.sha }}
+          ready=false
+          for _ in $(seq 1 60); do
+            if ! docker inspect -f '{{.State.Running}}' "$app" | grep -qx true; then
+              echo "cloud container exited unexpectedly"
+              docker logs "$app" 2>&1 | sed -n '1,160p'
+              exit 1
+            fi
+            if curl --fail --silent --show-error http://127.0.0.1:18001/health >"$RUNNER_TEMP/cloud-container-health.json" 2>/dev/null; then
+              if python3 - "$RUNNER_TEMP/cloud-container-health.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], "r", encoding="utf-8") as handle:
+              body = json.load(handle)
+          raise SystemExit(0 if body.get("status") == "ok" and body.get("service") == "cloud-control-plane" and body.get("version") == "1.0.0" else 1)
+          PY
+              then
+                ready=true
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "cloud container readiness timeout"
+            docker logs "$app" 2>&1 | sed -n '1,160p'
+            exit 1
+          fi
+          echo "cloud container readiness passed"
+
+  integration-required:
+    name: integration-required
+    if: always()
+    needs: [local-integration, cloud-integration, local-container, cloud-container]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test integration gate failure classification
+        run: python .github/scripts/test_integration_gate.py
+      - name: Fail unless every mandatory integration job succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python .github/scripts/integration_gate.py

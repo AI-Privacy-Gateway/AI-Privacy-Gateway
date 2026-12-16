@@ -1,0 +1,13 @@
+target-version = "py310"
+
+[lint]
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+"cloud-backend/app/db.py" = ["F401"]
+"cloud-backend/tests/test_endpoints.py" = ["F401"]
+"cloud-backend/tests/test_production.py" = ["F401"]
+"cloud-backend/tests/test_seeding.py" = ["F401"]
+"local-backend/app/observability/metrics.py" = ["F401"]
+"local-backend/app/pipeline/engine.py" = ["F401"]
+"local-backend/app/services/masking.py" = ["F401"]

@@ -11,12 +11,15 @@ import json
 import logging
 from contextlib import contextmanager
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.observability.logging import JsonFormatter
 from app.security import origin_check
 from app.security.auth import get_install_token
+
+pytestmark = pytest.mark.security
 
 origin_check.ALLOWED_HOSTS = origin_check.ALLOWED_HOSTS | {"testclient"}
 client = TestClient(app, base_url="http://127.0.0.1:8765")

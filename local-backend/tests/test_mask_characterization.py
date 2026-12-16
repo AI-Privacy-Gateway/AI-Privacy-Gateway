@@ -37,6 +37,8 @@ RESPONSE_FIELDS = {
     "strict",
 }
 
+pytestmark = [pytest.mark.integration, pytest.mark.regression]
+
 
 @pytest.fixture
 def events(monkeypatch):

@@ -1,0 +1,4 @@
+pip-audit==2.9.0
+ruff==0.17.7
+mypy==1.19.1
+bandit==1.9.4

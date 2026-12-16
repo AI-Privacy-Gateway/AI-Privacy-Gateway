@@ -5,6 +5,8 @@ import pytest
 
 from dlp_core.features import FEATURE_FLAGS, current_flags, env_flag, feature_enabled
 
+pytestmark = pytest.mark.contract
+
 
 ALL_FLAGS = [
     "DLP_TIER3_ENABLED",

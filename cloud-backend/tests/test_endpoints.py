@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pytest
+
+pytestmark = [pytest.mark.integration, pytest.mark.contract]
+
 
 def test_enroll_returns_a_per_device_token(client, E):
     res = client.post("/api/endpoints/enroll", json={"hostname": "laptop-1234", "version": "1.0.0"}, headers=E)

@@ -1,5 +1,6 @@
 """Tests for app/api — /detect, /mask, /demask endpoints (Role 2)."""
 from fastapi.testclient import TestClient
+import pytest
 
 from app.main import app
 from app.security.auth import get_install_token
@@ -13,6 +14,8 @@ origin_check.ALLOWED_HOSTS = origin_check.ALLOWED_HOSTS | {"testclient"}
 client = TestClient(app, base_url="http://127.0.0.1:8765")
 TOKEN = get_install_token()
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+pytestmark = pytest.mark.integration
 
 
 class TestHealthAndToken:

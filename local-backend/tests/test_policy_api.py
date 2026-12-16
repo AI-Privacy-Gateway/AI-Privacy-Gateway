@@ -12,6 +12,8 @@ from dlp_core.policy import (
     route_label,
 )
 
+pytestmark = [pytest.mark.integration, pytest.mark.contract]
+
 origin_check.ALLOWED_HOSTS = origin_check.ALLOWED_HOSTS | {"testclient"}
 
 

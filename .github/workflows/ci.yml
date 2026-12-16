@@ -5,9 +5,10 @@ on:
     branches: [development, testing, main]
   push:
     branches: [development, testing, main]
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: fast-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -19,6 +20,8 @@ env:
 
 jobs:
   # ── Local backend: fast tests on every PR; model tests self-skip ───────────
+  # pytest.ini testpaths also collect packages/dlp_core. This job is the only
+  # CI run of the shared engine suite.
   local-backend:
     name: local-backend (pytest)
     runs-on: ubuntu-latest
@@ -35,46 +38,44 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
+      - name: Install pinned pip-audit
+        run: python -m pip install pip-audit==2.9.0
+      - name: Audit local resolved dependencies
+        run: python .github/scripts/dependency_report.py pip-audit --component local-backend --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()[\"purelib\"])')" --timeout 300
       - name: Run tests
         working-directory: local-backend
         env:
           DLP_VAULT_PERSIST: "false"
           DLP_FILE_STRICT: "false"
-        run: pytest -q
+        run: python -m pytest -q --strict-markers -m "not postgres"
 
-  # ── Cloud backend, with PostgreSQL for the Alembic/production-path test ────
+  # ── Cloud backend, without PostgreSQL ─────────────────────────────────────
   cloud-backend:
-    name: cloud-backend (pytest + postgres)
+    name: cloud-backend (pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: doppel
-          POSTGRES_PASSWORD: doppel
-          POSTGRES_DB: doppel_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U doppel"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: |
+            cloud-backend/requirements.txt
+            packages/dlp_core/pyproject.toml
       - name: Install dependencies
+        working-directory: cloud-backend
         run: |
           python -m pip install --upgrade pip
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -r requirements.txt
+          python -m pip install -r requirements.txt
+      - name: Install pinned pip-audit
+        run: python -m pip install pip-audit==2.9.0
+      - name: Audit cloud resolved dependencies
+        working-directory: cloud-backend
+        run: python ../.github/scripts/dependency_report.py pip-audit --component cloud-backend --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()[\"purelib\"])')" --timeout 300
       - name: Run tests
         working-directory: cloud-backend
-        env:
-          TEST_POSTGRES_URL: postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test
-        run: pytest -q
+        run: python -m pytest -q --strict-markers -m "not postgres"
 
   extension:
     name: extension (test + lint)
@@ -89,6 +90,9 @@ jobs:
           cache-dependency-path: extension/package-lock.json
       - run: npm ci
         working-directory: extension
+      - name: Audit extension resolved dependencies
+        working-directory: extension
+        run: python3 ../.github/scripts/dependency_report.py npm-audit --component extension --timeout 300
       - run: npm test
         working-directory: extension
       - run: npm run lint
@@ -107,6 +111,9 @@ jobs:
           cache-dependency-path: dashboard/package-lock.json
       - run: npm ci
         working-directory: dashboard
+      - name: Audit dashboard resolved dependencies
+        working-directory: dashboard
+        run: python3 ../.github/scripts/dependency_report.py npm-audit --component dashboard --timeout 300
       - run: npm run typecheck
         working-directory: dashboard
       - run: npm run build
@@ -125,6 +132,9 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - run: npm ci
         working-directory: website
+      - name: Audit website resolved dependencies
+        working-directory: website
+        run: python3 ../.github/scripts/dependency_report.py npm-audit --component website --timeout 300
       - run: npm run typecheck
         working-directory: website
       - run: npm run lint
@@ -132,14 +142,211 @@ jobs:
       - run: npm run build
         working-directory: website
 
-  # ── Gate for branch protection: one required check instead of five ─────────
+  code-quality:
+    name: code-quality (quality + security)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      HADOLINT_VERSION: "2.16.1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: .github/requirements-ci.txt
+      - name: Install pinned quality tools
+        run: python -m pip install -r .github/requirements-ci.txt
+      - name: Install checksum-verified Actionlint
+        run: |
+          asset="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          base_url="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$asset"
+          curl --fail --silent --show-error --location \
+            "$base_url/actionlint_${ACTIONLINT_VERSION}_checksums.txt" \
+            --output actionlint_checksums.txt
+          grep "$asset"'$' actionlint_checksums.txt | sha256sum --check
+          tar -xzf "$asset" actionlint
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Install checksum-verified Hadolint
+        run: |
+          set -euo pipefail
+          asset="hadolint-linux-x86_64"
+          base_url="https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$RUNNER_TEMP/$asset"
+          curl --fail --silent --show-error --location "$base_url/checksums.sha256" --output "$RUNNER_TEMP/hadolint-checksums.sha256"
+          expected="$(grep "${asset}$" "$RUNNER_TEMP/hadolint-checksums.sha256" | awk '{print $1}')"
+          test -n "$expected"
+          printf '%s  %s\n' "$expected" "$RUNNER_TEMP/$asset" | sha256sum --check
+          chmod 0755 "$RUNNER_TEMP/$asset"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          mv "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/hadolint"
+          echo "$RUNNER_TEMP/hadolint" --version
+          "$RUNNER_TEMP/hadolint" --version | grep -Fx "Haskell Dockerfile Linter ${HADOLINT_VERSION}"
+      - name: Validate GitHub Actions workflows
+        run: actionlint .github/workflows/*.yml
+      - name: Run blocking Ruff checks
+        run: python -m ruff check local-backend cloud-backend packages/dlp_core scripts
+      - name: Test quality-report failure classification
+        run: python .github/scripts/test_quality_report.py
+      - name: Test dependency-report failure classification
+        run: python .github/scripts/test_dependency_report.py
+      - name: Audit CI tooling resolved dependencies
+        run: python .github/scripts/dependency_report.py pip-audit --component ci-tooling --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()[\"purelib\"])')" --timeout 300
+      - name: Report Ruff formatting and mypy baselines
+        run: python .github/scripts/quality_report.py
+      - name: Test static-security-report failure classification
+        run: python .github/scripts/test_static_security_report.py
+      - name: Report Bandit static security baseline
+        run: python .github/scripts/static_security_report.py --timeout 300
+      - name: Test container-security-report failure classification
+        run: python .github/scripts/test_container_security_report.py
+      - name: Report Dockerfile static security baseline
+        run: python .github/scripts/container_security_report.py hadolint --timeout 300
+
+  secret-scanning:
+    name: secret-scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install checksum-verified Gitleaks
+        run: |
+          set -euo pipefail
+          asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          base_url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/$asset" --output "$RUNNER_TEMP/$asset"
+          curl --fail --silent --show-error --location \
+            "$base_url/gitleaks_${GITLEAKS_VERSION}_checksums.txt" \
+            --output "$RUNNER_TEMP/gitleaks_checksums.txt"
+          (cd "$RUNNER_TEMP" && grep "$asset"'$' gitleaks_checksums.txt | sha256sum --check)
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/gitleaks/gitleaks" version | grep -Fx "$GITLEAKS_VERSION"
+      - name: Scan all fetched Git history
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse --is-shallow-repository)" != "false" ]]; then
+            echo "secret-scanning requires complete Git history"
+            exit 1
+          fi
+          if ! git rev-parse --verify 'HEAD^{commit}' >/dev/null 2>&1; then
+            echo "secret-scanning could not resolve checked-out HEAD"
+            exit 1
+          fi
+          commit_count="$(git rev-list --all HEAD --count)"
+          if [[ "$commit_count" -lt 1 ]]; then
+            echo "secret-scanning found no commits to scan"
+            exit 1
+          fi
+          echo "Scanning $commit_count commits from fetched refs and HEAD"
+          report_path="$(mktemp "$RUNNER_TEMP/gitleaks-report.XXXXXX.json")"
+          trap 'rm -f "$report_path"' EXIT
+          if gitleaks git --config .gitleaks.toml --log-opts="--all -m HEAD" \
+            --redact --report-format json --report-path "$report_path" . >/dev/null 2>&1; then
+            scanner_status=0
+          else
+            scanner_status=$?
+          fi
+          if [[ "$scanner_status" -gt 1 ]]; then
+            echo "Gitleaks execution failed with exit code $scanner_status"
+            exit "$scanner_status"
+          fi
+          if ! jq -e '
+            type == "array" and all(.[ ]; . as $finding |
+              ($finding.RuleID | type == "string" and length > 0 and test("^[A-Za-z0-9_-]+$")) and
+              ($finding.File | type == "string" and length > 0) and
+              ($finding.StartLine | type == "number" and . >= 1 and floor == .) and
+              ($finding.EndLine | type == "number" and . >= $finding.StartLine and floor == .) and
+              ($finding.Commit | type == "string" and test("^[0-9a-fA-F]{40}$")) and
+              ($finding.Fingerprint | type == "string" and length > 0)
+            )
+          ' "$report_path" >/dev/null; then
+            echo "Gitleaks returned an invalid or incomplete report"
+            exit 1
+          fi
+          finding_count="$(jq 'length' "$report_path")"
+          if [[ "$scanner_status" -eq 1 && "$finding_count" -eq 0 ]]; then
+            echo "Gitleaks reported findings without validated metadata"
+            exit 1
+          fi
+          if [[ "$scanner_status" -eq 0 && "$finding_count" -ne 0 ]]; then
+            echo "Gitleaks report and exit status disagree"
+            exit 1
+          fi
+          if [[ "$finding_count" -eq 0 ]]; then
+            echo "Gitleaks history scan passed with 0 findings"
+          else
+            echo "Gitleaks detected $finding_count finding(s); sanitized metadata is in the step summary"
+            {
+              echo '### Gitleaks findings'
+              printf '<p>%s finding(s); matched values and source snippets are omitted.</p>\n' "$finding_count"
+              echo '<table><thead><tr><th>Rule</th><th>Path</th><th>Start</th><th>End</th><th>Commit</th><th>Fingerprint</th></tr></thead><tbody>'
+              jq -r '
+                def html: tostring | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("\\\""; "&quot;") | gsub("\u0027"; "&#39;") | gsub("\\r"; "&#13;") | gsub("\\n"; "&#10;");
+                .[] | "<tr><td>\(.RuleID | html)</td><td>\(.File | html)</td><td>\(.StartLine)</td><td>\(.EndLine)</td><td>\(.Commit | html)</td><td>\(.Fingerprint | html)</td></tr>"
+              ' "$report_path"
+              echo '</tbody></table>'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$scanner_status"
+
+  # ── Gate for branch protection: one required check instead of seven ───────
+  # All seven upstream jobs are mandatory. The only passing result is success.
+  # failure, cancelled, skipped, or a missing job fails this check. Needs JSON
+  # is an environment variable so the shell never interpolates it.
   required:
     name: required-checks
     if: always()
-    needs: [local-backend, cloud-backend, extension, dashboard, website]
+    needs: [code-quality, secret-scanning, local-backend, cloud-backend, extension, dashboard, website]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Fail if any job failed or was cancelled
+      - name: Fail unless every mandatory job succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          if echo '${{ toJSON(needs) }}' | grep -Eq '"result": "(failure|cancelled)"'; then exit 1; fi
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          expected = (
+              "code-quality",
+              "secret-scanning",
+              "local-backend",
+              "cloud-backend",
+              "extension",
+              "dashboard",
+              "website",
+          )
+          raw = os.environ.get("NEEDS_JSON", "")
+          try:
+              needs = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              print(f"required-checks could not parse needs JSON: {exc}")
+              sys.exit(1)
+          if not isinstance(needs, dict):
+              print("required-checks expected needs to be a JSON object")
+              sys.exit(1)
+
+          bad = []
+          for name in expected:
+              job = needs.get(name)
+              result = job.get("result") if isinstance(job, dict) else None
+              print(f"{name}: {result}")
+              if result != "success":
+                  bad.append(f"{name}={result}")
+          if bad:
+              print("mandatory jobs must all succeed:", ", ".join(bad))
+              sys.exit(1)
+          print("all mandatory jobs succeeded")
+          PY

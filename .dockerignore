@@ -1,0 +1,19 @@
+# Repository-wide build context exclusions for backend Dockerfiles.
+.git/
+.github/
+.vscode/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.hypothesis/
+**/node_modules/
+**/*.py[cod]
+**/*.db
+**/*.sqlite3
+**/*.db-journal
+**/*.sqlite3-journal
+dashboard/
+website/
+extension/
+docs/
+infra/
