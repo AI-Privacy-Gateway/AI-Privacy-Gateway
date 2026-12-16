@@ -19,6 +19,7 @@ This directory records the implementation and audit history for Fast CI, Integra
 | [07a-docker-build-and-runtime-validation.md](07a-docker-build-and-runtime-validation.md) | Existing backend image build/runtime validation |
 | [07b-container-security-scanning.md](07b-container-security-scanning.md) | Hadolint and Trivy report-only baselines |
 | [08-external-testing-integration-contract.md](08-external-testing-integration-contract.md) | Future external-test contract; no external repository is activated |
+| [09-f3-ocr-integration-baseline.md](09-f3-ocr-integration-baseline.md) | F3 OCR integration ancestry, CI preservation, baseline checks, and gaps |
 
 ## Final audit deliverables
 
