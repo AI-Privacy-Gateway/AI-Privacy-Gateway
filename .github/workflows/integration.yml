@@ -259,9 +259,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build local backend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./local-backend/Dockerfile
@@ -275,7 +275,7 @@ jobs:
           set -euo pipefail
           docker image inspect doppel-local-ci:${{ github.sha }} --format 'repo={{index .RepoTags 0}} size={{.Size}} id={{.Id}}'
       - name: Restore Trivy vulnerability database cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/trivy
           key: trivy-db-v0.77.0-${{ github.run_id }}
@@ -344,9 +344,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build cloud backend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./cloud-backend/Dockerfile
@@ -360,7 +360,7 @@ jobs:
           set -euo pipefail
           docker image inspect doppel-cloud-ci:${{ github.sha }} --format 'repo={{index .RepoTags 0}} size={{.Size}} id={{.Id}}'
       - name: Restore Trivy vulnerability database cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/trivy
           key: trivy-db-v0.77.0-${{ github.run_id }}
