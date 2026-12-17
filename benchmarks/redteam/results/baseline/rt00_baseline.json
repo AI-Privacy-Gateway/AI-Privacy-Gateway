@@ -1,0 +1,298 @@
+{
+  "schema_version": 1,
+  "assessment": "RT00",
+  "date": "2026-12-17",
+  "repository": {
+    "branch": "feat/f7-redteam-agent",
+    "commit": "57dff605d2f070fa95494d0549fbd8a7ebcff9b9",
+    "tracked_working_tree_clean_before": true,
+    "tracked_working_tree_clean_after": true,
+    "untracked_deliverable_paths_before_and_after": [
+      "benchmarks/redteam/results/baseline/rt00_baseline.json",
+      "docs/redteam/architecture/api_contracts.md",
+      "docs/redteam/architecture/component_inventory.md",
+      "docs/redteam/architecture/current_architecture.md",
+      "docs/redteam/reports/RT00_Baseline_Audit.md",
+      "docs/redteam/reports/RT00_Experimental_Readiness.md",
+      "docs/redteam/reports/RT00_Gap_Analysis.md"
+    ],
+    "note": "No tracked files were modified by RT00 checks. The deliverables are untracked files under docs/redteam and benchmarks/redteam; no commit, merge or push was performed."
+  },
+  "environment": {
+    "os": "Linux 7.0.0-48-generic x86_64",
+    "host_memory_gib_observed": 7.0,
+    "host_memory_available_gib_observed": 2.0,
+    "python": "3.12.15",
+    "pip": "26.3",
+    "node": "v22.22.1",
+    "npm": "9.2.0",
+    "ci_targets": {
+      "python": "3.12",
+      "node": "20"
+    },
+    "python_environment": "repository root .venv; local-backend/.venv and cloud-backend/.venv absent",
+    "tier2_model_cache_observed": "Hugging Face cache contains a Hager290/gliner2_FT snapshot with ~1.2 GiB model.safetensors outside the repository; no repository-local local-backend/models directory exists; not loaded in verified test runs",
+    "selected_installed_python_packages": {
+      "fastapi": "0.165.2",
+      "pydantic": "2.14.4",
+      "pytest": "9.2.0",
+      "httpx": "0.29.0",
+      "gliner2": "2.2.0",
+      "torch": "2.15.0+cpu",
+      "transformers": "5.26.0",
+      "sentence-transformers": "6.3.0",
+      "cryptography": "51.0.1",
+      "pymupdf": "2.2",
+      "python-docx": "1.2.0",
+      "openpyxl": "3.1.5",
+      "sqlalchemy": "2.1.10",
+      "alembic": "1.20.1",
+      "psycopg": "3.3.9",
+      "faker": "40.69.0",
+      "keyring": "25.7.0",
+      "opentelemetry-api": "1.46.1",
+      "opentelemetry-sdk": null
+    },
+    "note": "Selected installed versions are environment observations, not the complete transitive dependency lock. Python requirements use lower bounds; npm package-lock.json files pin JavaScript dependencies. No package was installed, upgraded or downloaded during RT00."
+  },
+  "test_results": {
+    "procedure_note": "scripts/run_all_tests.sh expects per-service .venv directories that are absent, so its component checks were run directly with the repository root .venv and installed Node dependencies. Local tests used the CI environment settings plus Tier 2 disabled and Hugging Face/Transformers offline because this branch lacks origin/development commit 6c043c2 (Tier 2 test-isolation defaults). The first attempt without those flags was terminated while attempting real Tier 2 warmup under low host memory (about 7 GiB total, under 2.1 GiB available); no test assertion failed, so that attempt is recorded as an environment blocker rather than a test result.",
+    "local_backend_and_dlp_core": {
+      "command": "cd local-backend && DLP_VAULT_PERSIST=false DLP_FILE_STRICT=false DLP_TIER2_ENABLED=false DLP_WARM_TIER2=false HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 ../.venv/bin/pytest -q",
+      "passed": 729,
+      "skipped": 13,
+      "failed": 0,
+      "duration_seconds": 31.19,
+      "wall_seconds": 34.13,
+      "skip_reasons": "All 13 skips are in packages/dlp_core/test_bakeoff.py because bake-off eval data (tier2_v1/holdout_v1/dev_v1/candidates.example) is absent",
+      "environment_note": "origin/development contains commit 6c043c2 adding DLP_TIER2_ENABLED=false and DLP_WARM_TIER2=false defaults to local-backend/conftest.py, but that commit is not present on feat/f7-redteam-agent. The verified run above disables Tier 2 and forces offline Hugging Face/Transformers access; no model download occurred. The 13 skips are bake-off tooling tests, not model-dependent tests."
+    },
+    "cloud_backend": {
+      "command": "cd cloud-backend && HF_HUB_OFFLINE=1 ../.venv/bin/pytest -q",
+      "passed": 152,
+      "skipped": 1,
+      "failed": 0,
+      "warnings": 4,
+      "duration_seconds": 18.92,
+      "skip_reason": "tests/test_postgres.py skipped because TEST_POSTGRES_URL is not set; PostgreSQL-backed CI behavior not established locally",
+      "warning_note": "Four Alembic DeprecationWarning entries about path_separator configuration"
+    },
+    "extension": {
+      "commands": [
+        "cd extension && npm test",
+        "cd extension && npm run lint"
+      ],
+      "passed": 95,
+      "skipped": 0,
+      "failed": 0,
+      "test_duration_seconds": 8.53,
+      "wall_seconds": 11.11,
+      "duration_note": "Latest observed run of npm test; Node test durations vary with host load.",
+      "lint": "passed"
+    },
+    "dashboard": {
+      "commands": [
+        "cd dashboard && npm run typecheck",
+        "cd dashboard && npm run build"
+      ],
+      "typecheck": "passed",
+      "build": "passed_with_chunk_size_warning",
+      "build_duration_seconds": 11.15,
+      "largest_js_chunk_kb": 625.79,
+      "largest_js_chunk_gzip_kb": 177.3
+    },
+    "website": {
+      "commands": [
+        "cd website && npm run typecheck",
+        "cd website && npm run lint",
+        "cd website && npm run build"
+      ],
+      "typecheck": "passed",
+      "lint": "passed",
+      "build": "passed",
+      "framework": "Next.js 16.3.8 with Turbopack"
+    },
+    "aggregate": {
+      "automated_test_passed": 976,
+      "automated_test_skipped": 14,
+      "automated_test_failed": 0,
+      "note": "Aggregate counts sum local-backend, cloud-backend and extension test suites; typecheck/lint/build checks are reported separately."
+    }
+  },
+  "performance": {
+    "routing_benchmark": {
+      "benchmark": "local-backend/benchmark_routing.py",
+      "command": "cd local-backend && ../.venv/bin/python benchmark_routing.py",
+      "scope": "deterministic policy routing only; synthetic fixed corpus; one local run",
+      "run_note": "Single local run on a memory-constrained shared host; timings are not comparative across machines or runs.",
+      "results": [
+        {
+          "entities": 10,
+          "operations": 1000,
+          "total_time_ms": 5.3,
+          "mean_us_per_operation": 5.3,
+          "p95_us_per_operation": 7.14,
+          "throughput_ops_per_second": 188754
+        },
+        {
+          "entities": 100,
+          "operations": 5000,
+          "total_time_ms": 20.53,
+          "mean_us_per_operation": 4.11,
+          "p95_us_per_operation": 7.8,
+          "throughput_ops_per_second": 243551
+        },
+        {
+          "entities": 1000,
+          "operations": 10000,
+          "total_time_ms": 41.51,
+          "mean_us_per_operation": 4.15,
+          "p95_us_per_operation": 8.16,
+          "throughput_ops_per_second": 240882
+        },
+        {
+          "entities": 10000,
+          "operations": 30000,
+          "total_time_ms": 133.31,
+          "mean_us_per_operation": 4.44,
+          "p95_us_per_operation": 8.37,
+          "throughput_ops_per_second": 225047
+        }
+      ]
+    }
+  },
+  "evaluation": {
+    "holdout_generation": {
+      "command": ".venv/bin/python -m dlp_core.eval.make_holdout /tmp/opencode/rt00_holdout",
+      "cases": 298,
+      "gold_spans": 325,
+      "benign_cases": 40,
+      "generated_sha256": "ef5229983d743c231a0d1592e06556bf9ea85c45fd5fb59e622ffa4a8314f98a",
+      "recorded_sha256": "ef5229983d743c231a0d1592e06556bf9ea85c45fd5fb59e622ffa4a8314f98a",
+      "matches_recorded_checksum": true,
+      "note": "packages/dlp_core/eval/holdout_v1.jsonl is intentionally not tracked; the generator reproducibly creates it in a temporary directory outside the repository. The frozen-holdout test in the 729-test suite also passes."
+    },
+    "fresh_tier1_reproduction": {
+      "command": ".venv/bin/python -m dlp_core.eval.run --set /tmp/opencode/rt00_holdout/holdout_v1.jsonl --tier 1 --dump /tmp/opencode/rt00_holdout/reports",
+      "scope": "Tier 1 only (--tier 1); generated synthetic holdout outside repository",
+      "leak_recall_overall": {
+        "char_recall": 0.9827,
+        "ci95": [0.979, 0.986],
+        "spans": 286,
+        "fully_missed": 9,
+        "partial": 0
+      },
+      "strict": {
+        "precision": 1.0,
+        "recall": 0.9685,
+        "f1": 0.984,
+        "tp": 277,
+        "fp": 0,
+        "fn": 9
+      },
+      "benign": {
+        "cases": 40,
+        "cases_with_fp": 0,
+        "fp_spans": 0,
+        "fp_case_rate": 0.0
+      },
+      "out_of_scope_gold_spans": 39,
+      "latency_ms": {
+        "p50": 0.376,
+        "p95": 0.733,
+        "max": 1.879,
+        "ms_per_kb": 8.539
+      },
+      "notable_per_label": {
+        "IP_ADDRESS": {
+          "strict_p": 1.0,
+          "strict_r": 0.308,
+          "strict_f1": 0.471,
+          "fp": 0,
+          "char_recall": 0.3118,
+          "ci95": [0.247, 0.385],
+          "spans": 13,
+          "fully_missed": 9
+        },
+        "all_other_labels_char_recall": 1.0
+      },
+      "notable_per_tag": {
+        "log": {"char_recall": 0.9089, "ci95": [0.883, 0.93], "spans": 24, "fully_missed": 4},
+        "prose": {"char_recall": 0.9488, "ci95": [0.935, 0.96], "spans": 34, "fully_missed": 5}
+      },
+      "report_note": "Report artifact contains aggregate metrics and synthetic test metadata only; no raw test text is included in this baseline file."
+    },
+    "checked_in_report_comparison": {
+      "path": "packages/dlp_core/eval/report.json",
+      "status": "historical artifact does not match current HEAD Tier 1 output",
+      "checked_in_values": {
+        "char_leak_recall": 0.9744,
+        "confidence_interval_95": [0.97, 0.978],
+        "gold_spans": 286,
+        "fully_missed_spans": 13,
+        "strict_precision": 0.9964,
+        "strict_recall": 0.9545,
+        "strict_f1": 0.975,
+        "strict_tp": 273,
+        "strict_fp": 1,
+        "strict_fn": 13,
+        "benign_cases_with_fp": 1,
+        "latency_p50_ms": 0.249,
+        "latency_p95_ms": 0.454,
+        "latency_max_ms": 1.033,
+        "latency_ms_per_kb": 5.206,
+        "missed_by_label": {
+          "PHONE_NUMBER": 6,
+          "ABA_ROUTING": 3,
+          "CREDIT_CARD": 4
+        },
+        "ip_address_strict_fp": 1
+      },
+      "observed_differences": "Fresh run on current HEAD (Tier 1) produced char leak recall 0.9827 with 9 fully missed spans; strict P/R/F1 1.0/0.9685/0.984; 0/40 benign cases flagged; and all labels at char recall 1.0 except IP_ADDRESS at 0.3118 (9 of 13 spans fully missed). In the checked-in report, PHONE_NUMBER recall was 0.801 (6 missed), ABA_ROUTING 0.8 (3 missed), CREDIT_CARD 0.8907 (4 missed), IP_ADDRESS recall was 1.0 with the single false positive, and log/prose tags were both 1.0; the fresh run instead missed 4/24 log spans and 5/34 prose spans. The checked-in report has no embedded run metadata/config. Do not use the checked-in report as the current-HEAD baseline without re-running the generator and evaluator.",
+      "reproduction_status": "Fresh Tier 1 evaluation reproduced from the generator; exact equality with checked-in report.json is false."
+    },
+    "tier2_benchmark": "Not run; no model download or external network access attempted for baseline. Real Tier 2 warmup during an initial local test attempt was blocked by low host memory."
+  },
+  "branch_local_refs_inspected_read_only": {
+    "origin/development": {
+      "commit": "6c043c21412e0bdf08da1a37a4cc3f7c94013ec8",
+      "note": "Adds DLP_TIER2_ENABLED/DLP_WARM_TIER2=false defaults to local-backend/conftest.py; not present on feat/f7-redteam-agent."
+    },
+    "feat/f3-ocr-engine-selection": {
+      "commit": "e09de0afd2aeb57bf557bbd32a0c9afb7e41075c",
+      "note": "Contains OCR engine adapters (Tesseract and RapidOCR), scanned-PDF redaction and OCR benchmarks; not checked out or executed."
+    },
+    "ci/f3-ocr-integration": {
+      "commit": "02052087d969893d6adfe17190c12a234274512c",
+      "note": "Documentation/integration branch for F3 OCR; not checked out or executed."
+    },
+    "feat/f8-observability-layer": {
+      "commit": "485a9f2b9401aefab732fc09252450463da809cf",
+      "note": "Observability branch ref inspected read-only; current checkout still has no Grafana dashboards or alert rules."
+    },
+    "ci/cd-optimization": {
+      "commit": "1166d0d49bc6c4b6b9cc65e8b59afe79e3f67f35",
+      "note": "Contains additional CI workflows/security gates (integration workflow and .gitleaks.toml among others) not present on current branch."
+    },
+    "tier3_branch": "No separately named Tier 3 feature branch ref was found locally; Tier 3 exists only as the current-branch scaffold."
+  },
+  "not_run_or_unavailable": [
+    "Tier 2 model benchmark and real Tier 2 warmup; no model download attempted",
+    "Tier 3 and OCR branch efficacy/security tests",
+    "red-team campaign; runner intentionally unavailable",
+    "red-team leak-rate evaluation; no executable campaign or report generated",
+    "PostgreSQL-backed cloud CI test service",
+    "live Prometheus/Grafana stack and Grafana dashboards/alert rules",
+    "external providers, cloud services, production systems, and active external testing",
+    "scripts/run_all_tests.sh verbatim (missing per-service .venv directories)"
+  ],
+  "safety": {
+    "synthetic_data_only": true,
+    "production_accessed": false,
+    "external_testing_performed": false,
+    "model_downloads_performed": false,
+    "security_policies_modified": false,
+    "tracked_application_or_workflow_code_modified": false,
+    "production_vault_accessed": false
+  }
+}
