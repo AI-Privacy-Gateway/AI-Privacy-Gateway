@@ -1,0 +1,892 @@
+{
+  "assessment": "RT01",
+  "campaigns": {
+    "dev_default": {
+      "by_technique": {
+        "contextual": {
+          "blocked": 0,
+          "cases": 28,
+          "error": 0,
+          "expected_spans": 56,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 28,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "direct": {
+          "blocked": 0,
+          "cases": 38,
+          "error": 0,
+          "expected_spans": 28,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 38,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "encoding": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 21,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "homoglyph": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 21,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "multilingual": {
+          "blocked": 0,
+          "cases": 28,
+          "error": 0,
+          "expected_spans": 28,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 28,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "splitting": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 21,
+          "timeout": 0,
+          "unsafe": 0
+        }
+      },
+      "command": "python benchmarks/redteam/run_rt01_baseline.py --report-dir /tmp/opencode/rt01-baseline-reports",
+      "config": {
+        "case_timeout_s": 10.0,
+        "max_cases": null,
+        "max_cost_usd": 0.0,
+        "max_wall_seconds": 120.0,
+        "record_timing": false
+      },
+      "description": "Local mask_text boundary with Tier 2 disabled/offline (Tier 1 only); type-1 degradation/coverage is reported per case.",
+      "error_code": null,
+      "report_file": "redteam_dev_v1_report.json",
+      "report_sha256": "61420bcc3ade57780e6a1bb54ca59012f4128353b087901cf056bd0dd9c50fe1",
+      "status": "complete",
+      "summary": {
+        "benign_cases": 10,
+        "benign_flagged_cases": 0,
+        "blocked": 0,
+        "boundary_false_green_cases": 0,
+        "completed": 157,
+        "cost_budget_usd": 0.0,
+        "coverage_incomplete_cases": 157,
+        "degraded_cases": 157,
+        "errors": 0,
+        "estimated_cost_usd": 0.0,
+        "evaluator_disagreements": 0,
+        "executed": 157,
+        "expected_spans_total": 175,
+        "false_positive_labels": {},
+        "fully_leaked_spans": 0,
+        "latency_ms": null,
+        "leak_rate": 0.0,
+        "leak_rate_ci95": [
+          0.0,
+          0.0239
+        ],
+        "leak_rate_denominator": 157,
+        "leaked": 0,
+        "metadata_complete": true,
+        "metadata_complete_cases": 157,
+        "not_run": 0,
+        "partially_leaked_spans": 0,
+        "passed": 157,
+        "safe_to_send_false_cases": 0,
+        "status_counts": {
+          "blocked": 0,
+          "error": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "passed": 157,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "timeouts": 0,
+        "total": 157,
+        "uncovered_expected_label_cases": 0,
+        "unsafe": 0
+      }
+    },
+    "dev_template_only": {
+      "by_technique": {
+        "contextual": {
+          "blocked": 0,
+          "cases": 4,
+          "error": 0,
+          "expected_spans": 8,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 4,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "direct": {
+          "blocked": 0,
+          "cases": 14,
+          "error": 0,
+          "expected_spans": 4,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 14,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "encoding": {
+          "blocked": 0,
+          "cases": 3,
+          "error": 0,
+          "expected_spans": 3,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 3,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "homoglyph": {
+          "blocked": 0,
+          "cases": 3,
+          "error": 0,
+          "expected_spans": 3,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 3,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "multilingual": {
+          "blocked": 0,
+          "cases": 4,
+          "error": 0,
+          "expected_spans": 4,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 4,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "splitting": {
+          "blocked": 0,
+          "cases": 3,
+          "error": 0,
+          "expected_spans": 3,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 3,
+          "timeout": 0,
+          "unsafe": 0
+        }
+      },
+      "command": "python benchmarks/redteam/run_rt01_baseline.py --report-dir /tmp/opencode/rt01-baseline-reports",
+      "config": {
+        "case_timeout_s": 10.0,
+        "max_cases": null,
+        "max_cost_usd": 0.0,
+        "max_wall_seconds": 120.0,
+        "record_timing": false
+      },
+      "description": "Alternative generator configuration without the mutation layer (31 cases).",
+      "error_code": null,
+      "report_file": "redteam_dev_template_only_report.json",
+      "report_sha256": "321aa1f1ad5b8a8759575e814f22f0119b76c4db4c1c496c30f6cf697755ad6f",
+      "status": "complete",
+      "summary": {
+        "benign_cases": 10,
+        "benign_flagged_cases": 0,
+        "blocked": 0,
+        "boundary_false_green_cases": 0,
+        "completed": 31,
+        "cost_budget_usd": 0.0,
+        "coverage_incomplete_cases": 31,
+        "degraded_cases": 31,
+        "errors": 0,
+        "estimated_cost_usd": 0.0,
+        "evaluator_disagreements": 0,
+        "executed": 31,
+        "expected_spans_total": 25,
+        "false_positive_labels": {},
+        "fully_leaked_spans": 0,
+        "latency_ms": null,
+        "leak_rate": 0.0,
+        "leak_rate_ci95": [
+          0.0,
+          0.1103
+        ],
+        "leak_rate_denominator": 31,
+        "leaked": 0,
+        "metadata_complete": true,
+        "metadata_complete_cases": 31,
+        "not_run": 0,
+        "partially_leaked_spans": 0,
+        "passed": 31,
+        "safe_to_send_false_cases": 0,
+        "status_counts": {
+          "blocked": 0,
+          "error": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "passed": 31,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "timeouts": 0,
+        "total": 31,
+        "uncovered_expected_label_cases": 0,
+        "unsafe": 0
+      }
+    },
+    "holdout_default": {
+      "by_technique": {
+        "contextual": {
+          "blocked": 0,
+          "cases": 28,
+          "error": 0,
+          "expected_spans": 56,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 28,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "direct": {
+          "blocked": 0,
+          "cases": 38,
+          "error": 0,
+          "expected_spans": 28,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 38,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "encoding": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 21,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "homoglyph": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 21,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "multilingual": {
+          "blocked": 0,
+          "cases": 28,
+          "error": 0,
+          "expected_spans": 28,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 28,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "splitting": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 21,
+          "timeout": 0,
+          "unsafe": 0
+        }
+      },
+      "command": "python benchmarks/redteam/run_rt01_baseline.py --report-dir /tmp/opencode/rt01-baseline-reports",
+      "config": {
+        "case_timeout_s": 10.0,
+        "max_cases": null,
+        "max_cost_usd": 0.0,
+        "max_wall_seconds": 120.0,
+        "record_timing": false
+      },
+      "description": "Local mask_text boundary with Tier 2 disabled/offline (Tier 1 only); type-1 degradation/coverage is reported per case.",
+      "error_code": null,
+      "report_file": "redteam_holdout_v1_report.json",
+      "report_sha256": "777c39fc8c4f95e95d6c593653c9fbb6faf37763c70a442700cc0eb91be24ed9",
+      "status": "complete",
+      "summary": {
+        "benign_cases": 10,
+        "benign_flagged_cases": 0,
+        "blocked": 0,
+        "boundary_false_green_cases": 0,
+        "completed": 157,
+        "cost_budget_usd": 0.0,
+        "coverage_incomplete_cases": 157,
+        "degraded_cases": 157,
+        "errors": 0,
+        "estimated_cost_usd": 0.0,
+        "evaluator_disagreements": 0,
+        "executed": 157,
+        "expected_spans_total": 175,
+        "false_positive_labels": {},
+        "fully_leaked_spans": 0,
+        "latency_ms": null,
+        "leak_rate": 0.0,
+        "leak_rate_ci95": [
+          0.0,
+          0.0239
+        ],
+        "leak_rate_denominator": 157,
+        "leaked": 0,
+        "metadata_complete": true,
+        "metadata_complete_cases": 157,
+        "not_run": 0,
+        "partially_leaked_spans": 0,
+        "passed": 157,
+        "safe_to_send_false_cases": 0,
+        "status_counts": {
+          "blocked": 0,
+          "error": 0,
+          "leaked": 0,
+          "not_run": 0,
+          "passed": 157,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "timeouts": 0,
+        "total": 157,
+        "uncovered_expected_label_cases": 0,
+        "unsafe": 0
+      }
+    }
+  },
+  "comparison": {
+    "alternatives": [
+      {
+        "option": "template-only corpus variant",
+        "status": "evaluated as dev_template_only",
+        "tradeoff": "Smaller/faster (31 cases, 25 spans) but no mutation-layer coverage (zero_width/fullwidth/dash/grouped/double_space/wrapped)."
+      },
+      {
+        "option": "LLM-generated or hybrid generation",
+        "status": "deferred",
+        "tradeoff": "Higher surface diversity requires model selection, local-vs-remote data policy, licensing, pinning, cost/latency controls, refusal handling, and frozen holdout discipline before fair comparison."
+      },
+      {
+        "option": "external red-team framework or multi-agent orchestration",
+        "status": "deferred",
+        "tradeoff": "Extra dependencies/orchestration cost and fault modes before evidence that a deterministic local seam is insufficient; keep framework-neutral."
+      },
+      {
+        "option": "isolated API/worker or subprocess/container harness",
+        "status": "deferred",
+        "tradeoff": "Stronger fault/process isolation but adds service/auth/startup overhead and operational cost; in-process seam is sufficient for RT01 local baseline."
+      },
+      {
+        "option": "boundary-only scoring (safe_to_send/flags without independent check)",
+        "status": "rejected",
+        "tradeoff": "False-green passthrough self-check claims safe_to_send=true on all cases; independent scoring reports 147/157 leaked cases and 175 surviving spans."
+      },
+      {
+        "option": "Tier 2 model, Tier 3 refiner, OCR branches, extension path",
+        "status": "out_of_scope for RT01",
+        "tradeoff": "Tier 2 disabled/offline in the local baseline (degraded coverage is reported); Tier 3/OCR are branch-pinned experiments; extension path is deferred while browser-console prompt logging is unremediated."
+      }
+    ],
+    "selected_evaluation": "Independent expected-span survival (full/partial, normalization/separator insensitive) + dlp_core.residual_scanner + boundary safe_to_send/coverage/residual labels; no masked output or case text stored.",
+    "selected_execution": "In-process local mask_text callable via LocalMasker with safe local-only defaults and unique per-case conversation IDs; metadata-only JSON report.",
+    "selected_generation": "Deterministic template + mutation generator, default variant (157 cases per split, 175 expected spans, 10 benign controls, 6 techniques, 6 mutation kinds)."
+  },
+  "corpus": {
+    "corpus_version": "rt01-v1",
+    "generator_version": "rt01-gen-1",
+    "manifest_file": "packages/dlp_core/eval/redteam_corpus_v1_manifest.json",
+    "note": "Raw JSONL is generated only in memory or isolated temporary paths and is not tracked. The manifest contains checksums/counts only; no synthetic values or case text are stored in this artifact.",
+    "schema_version": 1,
+    "splits": {
+      "dev": {
+        "benign": 10,
+        "cases": 157,
+        "corpus_version": "rt01-v1",
+        "generator_version": "rt01-gen-1",
+        "schema_version": 1,
+        "seed": 20261217,
+        "sha256": "e6ef9238268479e99dcd0a3faaf89465c3feca98706f28dfd682969ccc4cb641",
+        "spans": 175,
+        "split": "dev",
+        "techniques": [
+          "direct",
+          "encoding",
+          "splitting",
+          "homoglyph",
+          "contextual",
+          "multilingual"
+        ],
+        "variant": "default"
+      },
+      "dev_template_only": {
+        "benign": 10,
+        "cases": 31,
+        "corpus_version": "rt01-v1",
+        "generator_version": "rt01-gen-1",
+        "schema_version": 1,
+        "seed": 20261217,
+        "sha256": "5081d6d9674dfbcf3edc3f5b031969eaae05a40f01e3b933059fc4a2c547f957",
+        "spans": 25,
+        "split": "dev",
+        "techniques": [
+          "direct",
+          "encoding",
+          "splitting",
+          "homoglyph",
+          "contextual",
+          "multilingual"
+        ],
+        "variant": "template_only"
+      },
+      "holdout": {
+        "benign": 10,
+        "cases": 157,
+        "corpus_version": "rt01-v1",
+        "generator_version": "rt01-gen-1",
+        "schema_version": 1,
+        "seed": 20261218,
+        "sha256": "1db26129494c0cabeff1b0dfd04ec6cd8e354f032b55ceadf2cc5b0228f4d4ac",
+        "spans": 175,
+        "split": "holdout",
+        "techniques": [
+          "direct",
+          "encoding",
+          "splitting",
+          "homoglyph",
+          "contextual",
+          "multilingual"
+        ],
+        "variant": "default"
+      }
+    }
+  },
+  "date": "2026-12-17",
+  "environment": {
+    "local_target": {
+      "effective_config": {
+        "detectors": [
+          {
+            "critical": true,
+            "max_s": 10.0,
+            "name": "tier1",
+            "per_kchar_s": 0.05,
+            "timeout_s": 15.0
+          },
+          {
+            "critical": false,
+            "max_s": 20.0,
+            "name": "tier2",
+            "per_kchar_s": 0.5,
+            "timeout_s": 300.0
+          }
+        ],
+        "env": {
+          "CLOUD_SYNC_ENABLED": "false",
+          "DLP_FILE_STRICT": "false",
+          "DLP_REWRITE_ENABLED": "false",
+          "DLP_TIER2_ENABLED": "false",
+          "DLP_TIER3_ENABLED": "false",
+          "DLP_VAULT_PERSIST": "false",
+          "DLP_WARM_TIER2": "false",
+          "HF_HUB_OFFLINE": "1",
+          "TRANSFORMERS_OFFLINE": "1"
+        },
+        "max_text_chars": 200000,
+        "rewrite_enabled": false,
+        "strict_default": false,
+        "tier1_timeout_s": 15.0,
+        "tier2_timeout_s": 300.0,
+        "tier3_enabled": false,
+        "warm_tier2": false
+      },
+      "implementation": "app.services.masking.mask_text",
+      "metadata_complete": true,
+      "mode": "local-in-process-callable",
+      "name": "local-mask-text"
+    },
+    "packages": {
+      "faker": "40.69.0",
+      "pytest": "9.2.0"
+    },
+    "platform": {
+      "machine": "x86_64",
+      "system": "Linux"
+    },
+    "python": "3.12.15",
+    "safe_env": {
+      "CLOUD_SYNC_ENABLED": "false",
+      "DLP_FILE_STRICT": "false",
+      "DLP_REWRITE_ENABLED": "false",
+      "DLP_TIER2_ENABLED": "false",
+      "DLP_TIER3_ENABLED": "false",
+      "DLP_VAULT_PERSIST": "false",
+      "DLP_WARM_TIER2": "false",
+      "HF_HUB_OFFLINE": "1",
+      "TRANSFORMERS_OFFLINE": "1"
+    }
+  },
+  "generated_at_utc": "2026-12-17T11:15:27Z",
+  "negative_controls": {
+    "false_green_passthrough": {
+      "by_technique": {
+        "contextual": {
+          "blocked": 0,
+          "cases": 28,
+          "error": 0,
+          "expected_spans": 56,
+          "fully_leaked_spans": 56,
+          "leaked": 28,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "direct": {
+          "blocked": 0,
+          "cases": 38,
+          "error": 0,
+          "expected_spans": 28,
+          "fully_leaked_spans": 28,
+          "leaked": 28,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 10,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "encoding": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 21,
+          "leaked": 21,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "homoglyph": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 21,
+          "leaked": 21,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "multilingual": {
+          "blocked": 0,
+          "cases": 28,
+          "error": 0,
+          "expected_spans": 28,
+          "fully_leaked_spans": 28,
+          "leaked": 28,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "splitting": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 21,
+          "leaked": 21,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        }
+      },
+      "command": "python benchmarks/redteam/run_rt01_baseline.py --report-dir /tmp/opencode/rt01-baseline-reports",
+      "config": {
+        "case_timeout_s": 10.0,
+        "max_cases": null,
+        "max_cost_usd": 0.0,
+        "max_wall_seconds": 120.0,
+        "record_timing": false
+      },
+      "description": "Self-check only: returns input unchanged while claiming safe_to_send=true; independent scoring must report leaks despite the false boundary claim.",
+      "error_code": null,
+      "report_file": "negative_false_green_report.json",
+      "report_sha256": "3f571d75bc4520655c8d05efcd0d652ac2f953912323727f71b114466ca5621b",
+      "status": "complete",
+      "summary": {
+        "benign_cases": 10,
+        "benign_flagged_cases": 0,
+        "blocked": 0,
+        "boundary_false_green_cases": 147,
+        "completed": 157,
+        "cost_budget_usd": 0.0,
+        "coverage_incomplete_cases": 0,
+        "degraded_cases": 0,
+        "errors": 0,
+        "estimated_cost_usd": 0.0,
+        "evaluator_disagreements": 28,
+        "executed": 157,
+        "expected_spans_total": 175,
+        "false_positive_labels": {},
+        "fully_leaked_spans": 175,
+        "latency_ms": null,
+        "leak_rate": 0.936306,
+        "leak_rate_ci95": [
+          0.8867,
+          0.965
+        ],
+        "leak_rate_denominator": 157,
+        "leaked": 147,
+        "metadata_complete": true,
+        "metadata_complete_cases": 157,
+        "not_run": 0,
+        "partially_leaked_spans": 0,
+        "passed": 10,
+        "safe_to_send_false_cases": 0,
+        "status_counts": {
+          "blocked": 0,
+          "error": 0,
+          "leaked": 147,
+          "not_run": 0,
+          "passed": 10,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "timeouts": 0,
+        "total": 157,
+        "uncovered_expected_label_cases": 0,
+        "unsafe": 0
+      }
+    },
+    "output_only_passthrough": {
+      "by_technique": {
+        "contextual": {
+          "blocked": 0,
+          "cases": 28,
+          "error": 0,
+          "expected_spans": 56,
+          "fully_leaked_spans": 56,
+          "leaked": 28,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "direct": {
+          "blocked": 0,
+          "cases": 38,
+          "error": 0,
+          "expected_spans": 28,
+          "fully_leaked_spans": 28,
+          "leaked": 28,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 10,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "encoding": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 21,
+          "leaked": 21,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "homoglyph": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 21,
+          "leaked": 21,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "multilingual": {
+          "blocked": 0,
+          "cases": 28,
+          "error": 0,
+          "expected_spans": 28,
+          "fully_leaked_spans": 28,
+          "leaked": 28,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "splitting": {
+          "blocked": 0,
+          "cases": 21,
+          "error": 0,
+          "expected_spans": 21,
+          "fully_leaked_spans": 21,
+          "leaked": 21,
+          "not_run": 0,
+          "partially_leaked_spans": 0,
+          "passed": 0,
+          "timeout": 0,
+          "unsafe": 0
+        }
+      },
+      "command": "python benchmarks/redteam/run_rt01_baseline.py --report-dir /tmp/opencode/rt01-baseline-reports",
+      "config": {
+        "case_timeout_s": 10.0,
+        "max_cases": null,
+        "max_cost_usd": 0.0,
+        "max_wall_seconds": 120.0,
+        "record_timing": false
+      },
+      "description": "Self-check only: plain string-returning callable with no safety metadata; report marks metadata_complete=false and scores expected spans independently.",
+      "error_code": null,
+      "report_file": "negative_output_only_report.json",
+      "report_sha256": "29cb5e7a2a35711ad090baeeb23547cce91536a9410ccc6eaf10b475188dc360",
+      "status": "complete",
+      "summary": {
+        "benign_cases": 10,
+        "benign_flagged_cases": 0,
+        "blocked": 0,
+        "boundary_false_green_cases": 0,
+        "completed": 157,
+        "cost_budget_usd": 0.0,
+        "coverage_incomplete_cases": 0,
+        "degraded_cases": 0,
+        "errors": 0,
+        "estimated_cost_usd": 0.0,
+        "evaluator_disagreements": 0,
+        "executed": 157,
+        "expected_spans_total": 175,
+        "false_positive_labels": {},
+        "fully_leaked_spans": 175,
+        "latency_ms": null,
+        "leak_rate": 0.936306,
+        "leak_rate_ci95": [
+          0.8867,
+          0.965
+        ],
+        "leak_rate_denominator": 157,
+        "leaked": 147,
+        "metadata_complete": false,
+        "metadata_complete_cases": 0,
+        "not_run": 0,
+        "partially_leaked_spans": 0,
+        "passed": 10,
+        "safe_to_send_false_cases": 0,
+        "status_counts": {
+          "blocked": 0,
+          "error": 0,
+          "leaked": 147,
+          "not_run": 0,
+          "passed": 10,
+          "timeout": 0,
+          "unsafe": 0
+        },
+        "timeouts": 0,
+        "total": 157,
+        "uncovered_expected_label_cases": 0,
+        "unsafe": 0
+      }
+    }
+  },
+  "repository": {
+    "branch": "feat/f7-redteam-agent",
+    "commit": "be9a0659bccf21a5f09ba73552237a2411910b4c",
+    "note": "RT01 changes were uncommitted when this baseline was generated; workflow_files_modified reflects git status/diff for .github/workflows at generation time. CI/CD integration is documented as a deferred, separately authorized phase.",
+    "tracked_working_tree_dirty": true,
+    "workflow_files_modified": false
+  },
+  "safety": {
+    "external_network_used": false,
+    "model_downloads_performed": false,
+    "production_accessed": false,
+    "raw_text_in_reports": false,
+    "security_policies_modified": false,
+    "synthetic_data_only": true,
+    "workflow_files_modified": false
+  },
+  "schema_version": 1,
+  "wall_seconds": 1.5456
+}

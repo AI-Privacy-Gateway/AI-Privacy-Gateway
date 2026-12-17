@@ -79,7 +79,16 @@ This is a local/browser-console exposure surface for original prompts and mappin
 
 ## Evaluation and Red-Team Boundary
 
-`packages/dlp_core/eval/` contains detection metrics, a deterministic holdout generator/runner, and the red-team scaffold. `holdout_v1.jsonl` is intentionally untracked; `dlp_core.eval.make_holdout` reproduces the frozen corpus matching `holdout_v1.sha256` (298 cases, 325 gold spans), while the checked-in `report.json` does not match a fresh run under current code/config. The red-team `run_campaign` seam raises `RedTeamUnavailable`; its CLI prints an explicit skip, exits 0, and writes no report. There is no attack corpus, scoring loop, tracker, or red-team dashboard/alert rule in this checkout.
+`packages/dlp_core/eval/` contains detection metrics, a deterministic Tier 1 holdout generator/runner, and the RT01 red-team harness. `holdout_v1.jsonl` (Tier 1 holdout) is intentionally untracked; `dlp_core.eval.make_holdout` reproduces the frozen corpus matching `holdout_v1.sha256` (298 cases, 325 gold spans), while the checked-in `report.json` does not match a fresh run under current code/config.
+
+The RT01 red-team harness is a local-only, fail-honest evaluation path:
+
+- `redteam_corpus.py` deterministically generates versioned `dev`/`holdout` synthetic banks (157 cases, 175 expected spans, 10 benign controls each) with disjoint values and a metadata-only checksum manifest; raw JSONL is never committed and writes are restricted to temporary paths.
+- `redteam_scoring.py` independently scores final masked output (expected-span survival, `dlp_core.residual_scanner`, boundary safety/coverage/leak fields, benign false positives, evaluator disagreement) and fails closed on incomplete ground truth.
+- `redteam_local.py` wraps the actual local `app.services.masking.mask_text` boundary in-process with safe local-only env defaults and unique per-case conversation IDs; `redteam.py` runs campaigns over any compatible callable, enforces execution/cost budgets, accounts for every case, and emits versioned metadata-only JSON reports with reproducibility fields and exit codes 0-4.
+- The local RT01 baseline was Tier 1 only (Tier 2 disabled/offline), reporting all 157 cases per split passed with 0 leaks while explicitly recording degraded/coverage-incomplete status; negative controls confirm false-green passthrough outputs are detected (147/157 leaked cases, 175 surviving spans) and output-only callables are marked incomplete.
+
+`python -m dlp_core.eval.redteam --fail-above 0.0 --report redteam-report.json` is the stable CLI entry point. Existing workflow files were not modified; CI/CD workflow enforcement and security gates are intentionally deferred to a separately authorized integration phase. There is still no red-team dashboard/alert rule, owner-linked vulnerability tracker, or backend HTTP red-team route in this checkout.
 
 ## Monitoring
 
@@ -93,6 +102,6 @@ The local Python metrics registry exposes Prometheus text format only when OTel 
 - Detector wiring: `local-backend/app/pipeline/engine.py`, `packages/dlp_core/detection.py`
 - Core detectors/maskers/vault: `packages/dlp_core/`
 - File processing: `local-backend/app/multimodal/`
-- Evaluation and red-team scaffold: `packages/dlp_core/eval/`
+- Evaluation and red-team harness: `packages/dlp_core/eval/`, `benchmarks/redteam/`, `docs/redteam/`
 - Cloud control plane: `cloud-backend/app/`
 - Telemetry/infra: `local-backend/app/observability/`, `infra/`, `docs/observability.md`

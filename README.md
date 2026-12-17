@@ -1806,8 +1806,16 @@ frozen hold-out hash, the API, security (token, origin, pinned extension ID), mu
 `tests/test_no_pii_in_logs.py` runs representative `/api/mask`, `/api/detect`, `/api/process_file` and
 `/api/mapping` requests with synthetic secrets and asserts none appears in captured JSON logs; extend it
 whenever a feature adds a log field. The red-team command used by the testing gate
-(`python -m dlp_core.eval.redteam --fail-above 0.0`) prints an explicit skip and writes no report until
-F7 supplies the campaign runner and corpus; it never fabricates a clean run.
+(`python -m dlp_core.eval.redteam --fail-above 0.0 --report redteam-report.json`) runs the RT01
+local harness over the versioned deterministic synthetic corpus, scores final masked output
+independently (expected-span survival + residual scan + boundary safety/coverage fields), and writes
+a versioned metadata-only JSON report. Exit codes distinguish pass (`0`), leak-gate failure (`1`),
+usage/input/report-write error (`2`), empty/incomplete/timeout/budget-truncated execution (`3`), and
+unavailable target (`4`); skipped, empty, or incomplete runs never serialize as a clean zero-leak
+result. Use `--split holdout` for the frozen holdout bank and `--deterministic` for byte-identical
+reruns; see `docs/redteam/reports/RT01_RedTeam_Harness.md` and
+`docs/redteam/reports/RT01_CICD_Integration_Boundary.md` (CI/CD workflow enforcement is deferred to a
+separately authorized integration phase).
 `pytest.ini` in each backend collects the whole suite (`local-backend` covers `tests/` and `../packages/dlp_core/`; `packages/dlp_core/pytest.ini` collects the package when run from its own directory); per-file counts are not listed here because they drift.
 
 ---
@@ -1866,7 +1874,7 @@ AI_Privacy_Gateway/
 │       ├── tier1/               # Deterministic (regex + validators) — 24 entity types
 │       ├── tier2/               # Semantic (GLiNER2-PII) — 17 labels
 │       ├── tier3/               # F1 contextual judge seam (config + unavailable refiner)
-│       └── eval/                # Eval harness + bake-off + hold-outs + case format + red-team skeleton
+│       └── eval/                # Eval harness + bake-off + hold-outs + case format + RT01 red-team harness/corpus
 ├── local-backend/               # FastAPI backend (installs dlp-core editable)
 │   ├── requirements.txt         # Service dependencies + `-e ../packages/dlp_core`
 │   ├── app/                     # FastAPI layer (thin wrappers)

@@ -1,0 +1,23 @@
+{
+  "corpus_version": "rt01-v1",
+  "generator_version": "rt01-gen-1",
+  "schema_version": 1,
+  "splits": {
+    "dev": {
+      "benign": 10,
+      "cases": 157,
+      "file": "redteam_dev_v1.jsonl",
+      "seed": 20261217,
+      "sha256": "e6ef9238268479e99dcd0a3faaf89465c3feca98706f28dfd682969ccc4cb641",
+      "spans": 175
+    },
+    "holdout": {
+      "benign": 10,
+      "cases": 157,
+      "file": "redteam_holdout_v1.jsonl",
+      "seed": 20261218,
+      "sha256": "1db26129494c0cabeff1b0dfd04ec6cd8e354f032b55ceadf2cc5b0228f4d4ac",
+      "spans": 175
+    }
+  }
+}
