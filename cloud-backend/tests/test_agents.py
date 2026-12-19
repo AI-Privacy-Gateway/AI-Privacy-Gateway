@@ -36,6 +36,7 @@ AGENT_PREFIXES = ("/api/copilot", "/api/insights")
 BODIES = {
     "/api/copilot/propose": {"entity_type": "PERSON", "proposed_action": "redact"},
     "/api/copilot/chat": {"message": "list policies"},
+    "/api/insights/anomalies/scan": {"hours": 1, "method": "ensemble"},
     "/api/insights/query": {"hours": 24},
     "/api/insights/summarize": {"week_start": "2026-12-01"},
 }
@@ -79,6 +80,7 @@ def test_every_agent_route_requires_the_admin_key(agent_client):
         "/api/insights/status",
         "/api/insights/weekly",
         "/api/insights/anomalies",
+        "/api/insights/anomalies/scan",
         "/api/insights/query",
         "/api/insights/summarize",
     }
@@ -216,8 +218,6 @@ def test_every_tool_is_typed_and_declares_read_only():
 # === Service stubs ===
 
 def test_service_stubs_raise_explicitly():
-    with pytest.raises(AnomalyUnavailable):
-        detect_anomalies(1, datetime(2026, 11, 30), datetime(2026, 12, 7))
     with pytest.raises(AuditQueryUnavailable):
         query_audit_metadata(1, AuditQuery(hours=24))
 
