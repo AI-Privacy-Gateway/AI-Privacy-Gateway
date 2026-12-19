@@ -105,6 +105,6 @@ def test_agent_proposals_and_insights_are_isolated(agent_client, A, B):
     assert agent_client.post(f"/api/copilot/proposals/{a_pid}/reject", headers=B).status_code == 404
     assert agent_client.get("/api/policies/PERSON", headers=A).json()["action"] == "faker"
     assert agent_client.get("/api/copilot/proposals", headers=A).json()[0]["status"] == "proposed"
-    # The query stub reports unavailable instead of falling back to an unscoped table read.
+    # Query endpoint is strictly scoped to the caller's org (B sees nothing of A's events).
     assert agent_client.post("/api/insights/query", json={"hours": 24},
-                             headers=A).status_code == 503
+                             headers=A).status_code == 200

@@ -38,6 +38,7 @@ BODIES = {
     "/api/copilot/chat": {"message": "list policies"},
     "/api/insights/anomalies/scan": {"hours": 1, "method": "ensemble"},
     "/api/insights/query": {"hours": 24},
+    "/api/insights/ask": {"question": "How many mask events today?"},
     "/api/insights/summarize": {"week_start": "2026-12-01"},
 }
 
@@ -82,6 +83,7 @@ def test_every_agent_route_requires_the_admin_key(agent_client):
         "/api/insights/anomalies",
         "/api/insights/anomalies/scan",
         "/api/insights/query",
+        "/api/insights/ask",
         "/api/insights/summarize",
     }
     for path, method in routes:
@@ -218,8 +220,9 @@ def test_every_tool_is_typed_and_declares_read_only():
 # === Service stubs ===
 
 def test_service_stubs_raise_explicitly():
-    with pytest.raises(AuditQueryUnavailable):
-        query_audit_metadata(1, AuditQuery(hours=24))
+    with pytest.raises(AgentNotImplemented):
+        AuditInsightsAgent(api_key="sk-test").summarize(
+            SummarizeWeekInput(week_start=date(2026, 12, 1)))
 
 
 # === Migration and read-only view ===
