@@ -1,23 +1,29 @@
-"""Audit insights agent (F5): "Ask your audit log" (text-to-SQL) and weekly summaries.
+"""Audit insights agent (F5): "Ask your audit log" (text-to-SQL) and weekly risk summaries.
 
 Metadata-only contract:
   * Never receives prompt text or `conversation_id`.
   * Text-to-SQL only sees the `audit_events_v` schema and runs through `execute_readonly_audit_sql`,
     which enforces single-SELECT, table/column whitelisting, LIMIT <= 100, and tenant-locked `org_id`.
-  * `summarize()` stays stubbed until Task 3 (Weekly Risk Summary).
+  * `summarize()` aggregates 7-day counts from `audit_events_v` and `anomaly_scores`, generates an
+    executive risk narrative via `LLMRouter`, and upserts `weekly_summaries`.
 """
 from __future__ import annotations
 
 import json
 import os
+from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta
 from typing import Any, Optional
 
+from sqlalchemy import text
+
+from app.db import AnomalyScore, WeeklySummary, get_session, init_db
 from app.llm import LLMRouter, LLMUnavailable
 from app.services.audit_query import AuditQueryInvalid, execute_readonly_audit_sql
 from dlp_core.tier1 import Tier1Engine
 
-from .copilot import AgentDisabled, AgentInputRejected, AgentNotImplemented, AgentUnavailable
+from .copilot import AgentDisabled, AgentInputRejected, AgentUnavailable
 from .tools import INSIGHTS_TOOLS, SummarizeWeekInput, ToolSpec
 
 _TIER1 = Tier1Engine()
@@ -37,6 +43,12 @@ _SQL_SYSTEM_PROMPT = (
 _ANSWER_SYSTEM_PROMPT = (
     "You summarize DLP audit metadata query results concisely in 1-3 sentences. "
     "Mention only aggregate counts, event types, latency, or device IDs present in the rows."
+)
+
+_WEEKLY_SYSTEM_PROMPT = (
+    "You are a security analyst writing a concise weekly DLP risk summary (2-4 sentences) for an organization admin.\n"
+    "You receive ONLY aggregate metadata (event counts, top entity types, fail-closed blocks, latency, and anomaly counts).\n"
+    "Highlight key risks (high fail_closed counts, sensitive entity spikes, or anomalies) and recommend next checks if needed."
 )
 
 
@@ -65,7 +77,6 @@ def _extract_sql(raw: Optional[str]) -> str:
 class AuditInsightsAgent:
     name = "insights"
     tools: tuple[ToolSpec, ...] = INSIGHTS_TOOLS
-    unavailable_reason = "InsightsNotImplemented"
 
     def __init__(self, api_key: Optional[str] = None, router: Optional[LLMRouter] = None) -> None:
         self._api_key = api_key if api_key is not None else os.environ.get("ANTHROPIC_API_KEY")
@@ -109,11 +120,95 @@ class AuditInsightsAgent:
 
         return AskAuditResult(answer=answer, sql=safe_sql, rows=rows, provider=provider, model=model)
 
-    def summarize(self, request: SummarizeWeekInput) -> None:
-        """Task 3 replaces this with the weekly risk summary."""
-        if not self.available:
+    def summarize(self, request: SummarizeWeekInput, org_id: Optional[int] = None, *, db=None) -> WeeklySummary:
+        """Aggregate 7 days of metadata from `audit_events_v` + `anomaly_scores` and generate a risk summary."""
+        if not self._router.configured:
             raise AgentDisabled("insights_disabled")
-        raise AgentNotImplemented(self.unavailable_reason)
+        if org_id is None:
+            raise AgentInputRejected("org_context_required")
+
+        start_dt = datetime.combine(request.week_start, time.min)
+        end_dt = start_dt + timedelta(days=7)
+
+        own = db is None
+        session = get_session(init_db()) if own else db
+        try:
+            rows = session.execute(
+                text(
+                    "SELECT event_type, entity_types, entity_count, latency_ms "
+                    "FROM audit_events_v WHERE org_id = :org_id AND timestamp >= :start AND timestamp < :end"
+                ),
+                {"org_id": org_id, "start": start_dt, "end": end_dt},
+            ).fetchall()
+
+            by_event: Counter[str] = Counter()
+            by_entity: Counter[str] = Counter()
+            total_entities = 0
+            latencies: list[int] = []
+
+            for etype, raw_types, ecount, lat in rows:
+                by_event[str(etype)] += 1
+                total_entities += int(ecount or 0)
+                if lat is not None:
+                    latencies.append(int(lat))
+                tmap = json.loads(raw_types) if isinstance(raw_types, str) else (raw_types or {})
+                for lbl, cnt in tmap.items():
+                    by_entity[str(lbl).upper()] += int(cnt)
+
+            anomalies = (
+                session.query(AnomalyScore.reason_code)
+                .filter(
+                    AnomalyScore.org_id == org_id,
+                    AnomalyScore.window_start >= start_dt,
+                    AnomalyScore.window_start < end_dt,
+                )
+                .all()
+            )
+            anomaly_reasons = Counter(r.reason_code for r in anomalies)
+
+            metrics: dict[str, Any] = {
+                "week_start": request.week_start.isoformat(),
+                "total_events": len(rows),
+                "total_entities": total_entities,
+                "fail_closed_events": by_event.get("fail_closed", 0),
+                "avg_latency_ms": round(sum(latencies) / len(latencies)) if latencies else None,
+                "by_event_type": dict(by_event),
+                "top_entity_types": dict(by_entity.most_common(10)),
+                "anomaly_count": len(anomalies),
+                "anomaly_reasons": dict(anomaly_reasons),
+            }
+
+            try:
+                res = self._router.chat([
+                    {"role": "system", "content": _WEEKLY_SYSTEM_PROMPT},
+                    {"role": "user", "content": f"Weekly metadata: {json.dumps(metrics)}"},
+                ])
+                narrative = (res.content or "").strip() or "No summary generated."
+            except LLMUnavailable as exc:
+                raise AgentUnavailable(exc.code) from None
+
+            existing = (
+                session.query(WeeklySummary)
+                .filter(WeeklySummary.org_id == org_id, WeeklySummary.week_start == request.week_start)
+                .first()
+            )
+            if existing is None:
+                existing = WeeklySummary(
+                    org_id=org_id,
+                    week_start=request.week_start,
+                    metrics=metrics,
+                    narrative=narrative,
+                )
+                session.add(existing)
+            else:
+                existing.metrics = metrics
+                existing.narrative = narrative
+            session.commit()
+            session.refresh(existing)
+            return existing
+        finally:
+            if own:
+                session.close()
 
 
 __all__ = ["AskAuditResult", "AuditInsightsAgent"]

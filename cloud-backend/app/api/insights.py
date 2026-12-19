@@ -93,13 +93,13 @@ class AuditQueryRequest(BaseModel):
 
 
 def _status() -> AgentStatus:
-    agent = AuditInsightsAgent()
-    reason = "missing_api_key" if not agent.available else "not_implemented"
+    agent = AuditInsightsAgent(router=get_insights_router())
+    reason = None if agent.available else "missing_api_key"
     return AgentStatus(
         feature="insights",
         enabled=True,
         available=agent.available,
-        implemented=False,
+        implemented=True,
         reason=reason,
         tools=[tool.name for tool in agent.tools],
     )
@@ -206,15 +206,20 @@ def ask_audit_log(body: AskAuditRequest, org: Organization = Depends(require_org
     )
 
 
-@router.post("/summarize")
-def summarize_week(body: SummarizeWeekInput, org: Organization = Depends(require_org)):
-    """Ask the insights agent for a weekly summary. The scaffold stores and returns nothing."""
+@router.post("/summarize", response_model=WeeklySummaryResponse)
+def summarize_week(body: SummarizeWeekInput, org: Organization = Depends(require_org), db=Depends(get_db)):
+    """Generate and persist a metadata-only weekly risk summary for the caller's org."""
+    agent = AuditInsightsAgent(router=get_insights_router())
     try:
-        AuditInsightsAgent().summarize(body)
+        summary = agent.summarize(body, org.id, db=db)
+    except AgentInputRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     except AgentUnavailable as exc:
         raise HTTPException(status_code=503,
                             detail=f"insights unavailable: {exc.args[0]}") from None
-    raise HTTPException(status_code=501, detail="weekly summary persistence is not implemented")
+    log_admin_action(db, org, "insights.summarize", f"week={body.week_start}")
+    db.commit()
+    return summary
 
 
 __all__ = ["router"]
