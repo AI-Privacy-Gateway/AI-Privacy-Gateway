@@ -219,6 +219,14 @@ export interface CopilotChatResponse {
   proposal: CopilotProposal | null;
 }
 
+export interface AskAuditResponse {
+  answer: string;
+  sql: string;
+  rows: Record<string, unknown>[];
+  provider: string;
+  model: string;
+}
+
 // ===== Endpoints =====
 
 export const api = {
@@ -306,4 +314,12 @@ export const api = {
     request<CopilotProposal>(`/api/copilot/proposals/${id}/approve`, { method: "POST" }),
   rejectProposal: (id: number) =>
     request<CopilotProposal>(`/api/copilot/proposals/${id}/reject`, { method: "POST" }),
+
+  // ----- Audit Insights (F5, only mounted when CLOUD_INSIGHTS_ENABLED=1) -----
+  insightsStatus: () => request<CopilotStatus>("/api/insights/status"),
+  askAuditLog: (question: string) =>
+    request<AskAuditResponse>("/api/insights/ask", {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    }),
 };

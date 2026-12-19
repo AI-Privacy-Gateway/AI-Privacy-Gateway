@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type AuditEvent } from "../api/client";
+import { AskAuditPanel } from "../components/AskAuditPanel";
 import { formatTime, formatRelative } from "../lib/utils";
 
 const FILTERS: { label: string; value: "" | "mask" | "detect" | "file" | "fail_closed" }[] = [
@@ -115,6 +116,8 @@ export function Audit() {
           <p className="text-[13px] text-[var(--danger)]">{error}</p>
         </div>
       )}
+
+      <AskAuditPanel />
 
       {/* Event table */}
       <div className="card overflow-hidden">
