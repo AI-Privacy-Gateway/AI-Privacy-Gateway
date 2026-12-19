@@ -146,6 +146,7 @@ export type ImagePolicy = "default" | "block" | "warn";
 export interface TenantConfig {
   deny_terms: string[];
   tenant_domains: string[];
+  custom_labels: Record<string, string>;
   image_policy: ImagePolicy;
   version: number;
 }
@@ -155,6 +156,67 @@ export interface HealthStatus {
   status: string;
   service: string;
   version: string;
+}
+
+export interface CopilotProviderStatus {
+  provider: string;
+  model: string;
+  available: boolean;
+  disabled: boolean;
+  cooldown_s: number;
+  last_error: string | null;
+}
+
+export interface CopilotStatus {
+  feature: string;
+  enabled: boolean;
+  available: boolean;
+  implemented: boolean;
+  reason: string | null;
+  tools: string[];
+  providers: CopilotProviderStatus[];
+}
+
+export interface CopilotChange {
+  entity_type: string;
+  current_action: string | null;
+  proposed_action: string;
+}
+
+export interface CopilotSimulation {
+  cases: number;
+  changed: number;
+  blocked: number;
+  newly_redacted: number;
+  newly_faked: number;
+  newly_kept: number;
+  newly_blocked: number;
+  warnings: string[];
+  labels: { label: string; before: string; after: string; spans: number; cases: number }[];
+}
+
+export interface CopilotProposal {
+  id: number;
+  org_id: number;
+  entity_type: string;
+  current_action: string | null;
+  proposed_action: string;
+  changes: CopilotChange[];
+  simulation: CopilotSimulation | null;
+  deny_terms: { operation: "add" | "remove"; terms: string[] } | null;
+  internal_domains: { operation: "add" | "remove"; domains: string[] } | null;
+  semantic_label: { operation: "add" | "remove"; label: string; description: string; action: string | null } | null;
+  provider: string | null;
+  status: "proposed" | "applied" | "rejected" | "expired";
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface CopilotChatResponse {
+  reply: string;
+  provider: string;
+  model: string;
+  proposal: CopilotProposal | null;
 }
 
 // ===== Endpoints =====
@@ -230,4 +292,18 @@ export const api = {
   /** Delete an audit event (GDPR right to erasure). */
   deleteAudit: (id: number) =>
     request<void>(`/api/audit/${id}`, { method: "DELETE" }),
+
+  // ----- Policy Copilot (F4, only mounted when CLOUD_COPILOT_ENABLED=1) -----
+  copilotStatus: () => request<CopilotStatus>("/api/copilot/status"),
+  copilotChat: (message: string) =>
+    request<CopilotChatResponse>("/api/copilot/chat", {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    }),
+  copilotProposals: (limit = 20) =>
+    request<CopilotProposal[]>(`/api/copilot/proposals?limit=${limit}`),
+  approveProposal: (id: number) =>
+    request<CopilotProposal>(`/api/copilot/proposals/${id}/approve`, { method: "POST" }),
+  rejectProposal: (id: number) =>
+    request<CopilotProposal>(`/api/copilot/proposals/${id}/reject`, { method: "POST" }),
 };

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Policy, type PolicyChange } from "../api/client";
+import { CopilotPanel } from "../components/CopilotPanel";
 import { formatRelative } from "../lib/utils";
 import { Plus, Trash2, Lock, ShieldCheck } from "lucide-react";
 
@@ -149,6 +150,8 @@ export function Policies() {
           <p className="text-[13px] text-[var(--danger)]">{error}</p>
         </div>
       )}
+
+      <CopilotPanel onApproved={load} />
 
       {/* Add new row */}
       {adding && (
