@@ -227,6 +227,22 @@ export interface AskAuditResponse {
   model: string;
 }
 
+export interface WeeklySummary {
+  id: number;
+  org_id: number;
+  week_start: string;
+  metrics: {
+    total_events?: number;
+    total_entities?: number;
+    fail_closed_events?: number;
+    anomaly_count?: number;
+    avg_latency_ms?: number | null;
+    top_entity_types?: Record<string, number>;
+  };
+  narrative: string | null;
+  created_at: string;
+}
+
 // ===== Endpoints =====
 
 export const api = {
@@ -321,5 +337,12 @@ export const api = {
     request<AskAuditResponse>("/api/insights/ask", {
       method: "POST",
       body: JSON.stringify({ question }),
+    }),
+  listWeeklySummaries: (limit = 12) =>
+    request<WeeklySummary[]>(`/api/insights/weekly?limit=${limit}`),
+  summarizeWeek: (week_start: string) =>
+    request<WeeklySummary>("/api/insights/summarize", {
+      method: "POST",
+      body: JSON.stringify({ week_start }),
     }),
 };
