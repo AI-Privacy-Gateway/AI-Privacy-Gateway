@@ -9,17 +9,18 @@ that need the not-yet-implemented agent or query service.
 """
 from __future__ import annotations
 
-from datetime import date, datetime
-from typing import Optional
+from datetime import date, datetime, timedelta
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from app.agents import AgentUnavailable, AuditInsightsAgent, SummarizeWeekInput
 from app.auth import require_org
-from app.db import AnomalyScore, Organization, WeeklySummary, get_db
+from app.db import AnomalyScore, Organization, WeeklySummary, get_db, log_admin_action
+from app.services.anomaly import AnomalyUnavailable, detect_anomalies
 from app.services.audit_query import AuditQuery, AuditQueryUnavailable, query_audit_metadata
-from app.timeutils import utc_z
+from app.timeutils import utc_z, utcnow
 
 router = APIRouter(prefix="/api/insights", tags=["insights"])
 
@@ -115,6 +116,32 @@ def list_anomalies(limit: int = Query(100, ge=1, le=1000),
             .filter(AnomalyScore.org_id == org.id)
             .order_by(AnomalyScore.window_start.desc())
             .limit(limit)
+            .all())
+
+
+class AnomalyScanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hours: int = Field(1, ge=1, le=168)
+    method: Literal["ensemble", "zscore", "mad", "ewma", "jsd", "odd_hour", "iqr"] = "ensemble"
+
+
+@router.post("/anomalies/scan", response_model=list[AnomalyResponse])
+def scan_anomalies(body: AnomalyScanRequest,
+                   org: Organization = Depends(require_org), db=Depends(get_db)):
+    """Score audit metadata for the recent window and persist any detected anomalies."""
+    end = utcnow()
+    start = end - timedelta(hours=body.hours)
+    try:
+        found = detect_anomalies(org.id, start, end, db=db, method=body.method, persist=True)
+    except AnomalyUnavailable as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    log_admin_action(db, org, "insights.anomaly_scan", f"method={body.method} hours={body.hours} found={len(found)}")
+    db.commit()
+    if not found:
+        return []
+    return (db.query(AnomalyScore)
+            .filter(AnomalyScore.org_id == org.id, AnomalyScore.window_start == start)
+            .order_by(AnomalyScore.id.desc())
             .all())
 
 
