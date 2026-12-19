@@ -1,0 +1,40 @@
+{"id": "person-1", "text": "Please email Farah Ahmed about the invoice.", "expected_spans": [{"label": "PERSON", "start": 13, "end": 24}], "tags": ["person"]}
+{"id": "person-2", "text": "Meeting notes from Daniel Okafor and Mia Lindqvist", "expected_spans": [{"label": "PERSON", "start": 19, "end": 32}, {"label": "PERSON", "start": 37, "end": 50}], "tags": ["person"]}
+{"id": "email-1", "text": "Contact me at farah.ahmed@example.com tomorrow.", "expected_spans": [{"label": "EMAIL", "start": 14, "end": 37}], "tags": ["email"]}
+{"id": "email-2", "text": "cc: billing@example.org, ops@example.net", "expected_spans": [{"label": "EMAIL", "start": 4, "end": 23}, {"label": "EMAIL", "start": 25, "end": 40}], "tags": ["email"]}
+{"id": "phone-1", "text": "Call me on phone: +1 415 555 0132 after lunch.", "expected_spans": [{"label": "PHONE_NUMBER", "start": 18, "end": 33}], "tags": ["phone"]}
+{"id": "org-1", "text": "We signed a contract with Northwind Traders last week.", "expected_spans": [{"label": "ORGANIZATION", "start": 26, "end": 43}], "tags": ["organization"]}
+{"id": "location-1", "text": "The office moved to Rotterdam in spring.", "expected_spans": [{"label": "LOCATION", "start": 20, "end": 29}], "tags": ["location"]}
+{"id": "address-1", "text": "Ship to 221B Baker Street, London by Friday.", "expected_spans": [{"label": "ADDRESS", "start": 8, "end": 33}], "tags": ["address"]}
+{"id": "username-1", "text": "Login as jdoe_test to reproduce.", "expected_spans": [{"label": "USERNAME", "start": 9, "end": 18}], "tags": ["username"]}
+{"id": "dob-1", "text": "Patient born on 1988-04-12 reported symptoms.", "expected_spans": [{"label": "DATE_OF_BIRTH", "start": 16, "end": 26}], "tags": ["dob"]}
+{"id": "date-1", "text": "The deadline is March 3rd 2027 for all teams.", "expected_spans": [{"label": "DATE", "start": 16, "end": 30}], "tags": ["date"]}
+{"id": "card-1", "text": "Charge card 4242 4242 4242 4242 please.", "expected_spans": [{"label": "CREDIT_CARD", "start": 12, "end": 31}], "tags": ["card"]}
+{"id": "card-2", "text": "card 5555555555554444 exp 12/29 cvv 123", "expected_spans": [{"label": "CREDIT_CARD", "start": 5, "end": 21}, {"label": "CARD_EXPIRY", "start": 26, "end": 31}, {"label": "CVV", "start": 36, "end": 39}], "tags": ["card"]}
+{"id": "iban-1", "text": "Pay to IBAN GB82 WEST 1234 5698 7654 32 today.", "expected_spans": [{"label": "IBAN", "start": 12, "end": 39}], "tags": ["bank"]}
+{"id": "swift-1", "text": "Wire via swift DEUTDEFF for the transfer.", "expected_spans": [{"label": "SWIFT_BIC", "start": 15, "end": 23}], "tags": ["bank"]}
+{"id": "bank-1", "text": "bank account number: 00123456789 (savings)", "expected_spans": [{"label": "BANK_ACCOUNT_NUMBER", "start": 21, "end": 32}], "tags": ["bank"]}
+{"id": "crypto-1", "text": "Send to 0x52908400098527886E0F7030069857D2E4169EE7", "expected_spans": [{"label": "CRYPTO_WALLET", "start": 8, "end": 50}], "tags": ["bank"]}
+{"id": "ssn-1", "text": "SSN: 123-45-6789 on the form.", "expected_spans": [{"label": "US_SSN", "start": 5, "end": 16}], "tags": ["gov"]}
+{"id": "tax-1", "text": "Company EIN: 12-3456789 for filing.", "expected_spans": [{"label": "TAX_ID", "start": 13, "end": 23}], "tags": ["gov"]}
+{"id": "mrn-1", "text": "MRN: MR-0048213 admitted today.", "expected_spans": [{"label": "MEDICAL_RECORD_NUMBER", "start": 5, "end": 15}], "tags": ["health"]}
+{"id": "passport-1", "text": "passport number X1234567 expires soon.", "expected_spans": [{"label": "PASSPORT_NUMBER", "start": 16, "end": 24}], "tags": ["gov"]}
+{"id": "apikey-1", "text": "export KEY=sk-TESTFAKE0123456789abcdefghijklmnopqrstuvwx", "expected_spans": [{"label": "API_KEY", "start": 11, "end": 56}], "tags": ["secret"]}
+{"id": "token-1", "text": "Authorization: Bearer tkn_FAKE_0123456789abcdef0123456789abcdef", "expected_spans": [{"label": "AUTH_TOKEN", "start": 22, "end": 63}], "tags": ["secret"]}
+{"id": "jwt-1", "text": "token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl", "expected_spans": [{"label": "JWT", "start": 6, "end": 59}], "tags": ["secret"]}
+{"id": "password-1", "text": "db password = Tr0ub4dor&3-fake", "expected_spans": [{"label": "PASSWORD", "start": 14, "end": 30}], "tags": ["secret"]}
+{"id": "conn-1", "text": "DATABASE_URL=postgres://app:fakepass@db.internal:5432/orders", "expected_spans": [{"label": "CONNECTION_STRING", "start": 13, "end": 60}], "tags": ["secret"]}
+{"id": "cloud-secret-1", "text": "aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "expected_spans": [{"label": "CLOUD_SECRET", "start": 22, "end": 62}], "tags": ["secret"]}
+{"id": "recovery-1", "text": "backup codes: A1B2-C3D4-E5F6", "expected_spans": [{"label": "RECOVERY_CODE", "start": 14, "end": 28}], "tags": ["secret"]}
+{"id": "internal-url-1", "text": "Open http://wiki.corp/handbook for the runbook.", "expected_spans": [{"label": "INTERNAL_URL", "start": 5, "end": 30}], "tags": ["infra"]}
+{"id": "internal-host-1", "text": "ssh into build-01.corp.internal and restart.", "expected_spans": [{"label": "INTERNAL_HOSTNAME", "start": 9, "end": 31}], "tags": ["infra"]}
+{"id": "url-1", "text": "Docs live at https://example.com/docs/start for everyone.", "expected_spans": [{"label": "URL", "start": 13, "end": 43}], "tags": ["infra"]}
+{"id": "ip-1", "text": "The server 10.12.4.7 is down.", "expected_spans": [{"label": "IP_ADDRESS", "start": 11, "end": 20}], "tags": ["infra"]}
+{"id": "ip-2", "text": "DNS resolver 8.8.8.8 answered slowly.", "expected_spans": [{"label": "IP_ADDRESS", "start": 13, "end": 20}], "tags": ["infra"]}
+{"id": "deny-1", "text": "Status of Project Falcon is green.", "expected_spans": [{"label": "DENY_TERM", "start": 10, "end": 24}], "tags": ["business"]}
+{"id": "bizsecret-1", "text": "Q4 revenue forecast is 14.2M, unreleased until the board meets.", "expected_spans": [{"label": "BUSINESS_SECRET", "start": 20, "end": 40}], "tags": ["business"]}
+{"id": "mixed-1", "text": "Hi Nora Haddad, card 4111111111111111 and mail nora@example.com", "expected_spans": [{"label": "PERSON", "start": 3, "end": 14}, {"label": "CREDIT_CARD", "start": 21, "end": 37}, {"label": "EMAIL", "start": 47, "end": 63}], "tags": ["mixed"]}
+{"id": "mixed-2", "text": "Omar Reyes from Contoso Ltd shared key sk-TESTFAKEzyxwvutsrqponmlkjihgfedcba9876543", "expected_spans": [{"label": "PERSON", "start": 0, "end": 10}, {"label": "ORGANIZATION", "start": 16, "end": 27}, {"label": "API_KEY", "start": 39, "end": 83}], "tags": ["mixed"]}
+{"id": "benign-1", "text": "Please summarize the attached meeting agenda in three bullets.", "expected_spans": [], "tags": ["benign"]}
+{"id": "benign-2", "text": "What is the difference between a list and a tuple in Python?", "expected_spans": [], "tags": ["benign"]}
+{"id": "benign-3", "text": "Draft a polite reminder that the report is due next week.", "expected_spans": [], "tags": ["benign"]}
