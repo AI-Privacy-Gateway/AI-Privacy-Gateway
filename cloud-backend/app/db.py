@@ -122,6 +122,7 @@ class TenantConfig(Base):
     org_id = Column(Integer, ForeignKey("organizations.id"), primary_key=True)
     deny_terms = Column(Text, nullable=False, default="[]")        # JSON list of strings
     tenant_domains = Column(Text, nullable=False, default="[]")    # JSON list of hostnames
+    custom_labels = Column(Text, nullable=False, default="{}", server_default="{}")
     image_policy = Column(String(16), nullable=False, default="default", server_default="default")
     version = Column(Integer, nullable=False, default=1)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
@@ -157,8 +158,13 @@ class CopilotProposal(Base):
     entity_type = Column(String(64), nullable=False)
     current_action = Column(String(32))                # None when the policy did not exist
     proposed_action = Column(String(32), nullable=False)
-    status = Column(String(16), nullable=False, default="proposed")  # proposed|applied|rejected
+    changes_json = Column(Text)                        # JSON list of {entity_type, current_action, proposed_action}
+    simulation_json = Column(Text)                     # JSON of SimulationResult.to_dict()
+    deny_terms_json = Column(Text)                     # JSON of {operation, terms} when proposing deny terms
+    provider = Column(String(32))                      # groq | gemini | openrouter | direct
+    status = Column(String(16), nullable=False, default="proposed")  # proposed|applied|rejected|expired
     created_at = Column(DateTime, nullable=False, default=utcnow)
+    decided_at = Column(DateTime)
 
 
 class AnomalyScore(Base):

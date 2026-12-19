@@ -19,6 +19,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("CLOUD_COPILOT_ENABLED", raising=False)
     monkeypatch.delenv("CLOUD_INSIGHTS_ENABLED", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     from app.main import create_app
     with TestClient(create_app()) as c:
         yield c

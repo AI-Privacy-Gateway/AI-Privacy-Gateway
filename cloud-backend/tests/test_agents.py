@@ -35,6 +35,7 @@ from app.services import (
 AGENT_PREFIXES = ("/api/copilot", "/api/insights")
 BODIES = {
     "/api/copilot/propose": {"entity_type": "PERSON", "proposed_action": "redact"},
+    "/api/copilot/chat": {"message": "list policies"},
     "/api/insights/query": {"hours": 24},
     "/api/insights/summarize": {"week_start": "2026-12-01"},
 }
@@ -72,6 +73,9 @@ def test_every_agent_route_requires_the_admin_key(agent_client):
         "/api/copilot/status",
         "/api/copilot/proposals",
         "/api/copilot/propose",
+        "/api/copilot/chat",
+        "/api/copilot/proposals/{proposal_id}/approve",
+        "/api/copilot/proposals/{proposal_id}/reject",
         "/api/insights/status",
         "/api/insights/weekly",
         "/api/insights/anomalies",
@@ -79,8 +83,9 @@ def test_every_agent_route_requires_the_admin_key(agent_client):
         "/api/insights/summarize",
     }
     for path, method in routes:
-        response = agent_client.request(method, path, json=BODIES.get(path))
-        assert response.status_code == 401, (method, path, response.status_code, response.text)
+        target = path.replace("{proposal_id}", "1")
+        response = agent_client.request(method, target, json=BODIES.get(path))
+        assert response.status_code == 401, (method, target, response.status_code, response.text)
 
 
 def test_enrollment_and_endpoint_tokens_are_not_admin_keys(agent_client, E):
@@ -94,18 +99,23 @@ def test_enrollment_and_endpoint_tokens_are_not_admin_keys(agent_client, E):
 
 def test_status_without_key_is_disabled_and_never_imports_the_sdk(agent_client, A, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     response = agent_client.get("/api/copilot/status", headers=A)
     assert response.status_code == 200
     body = response.json()
     assert body["enabled"] is True and body["available"] is False
-    assert body["implemented"] is False
+    assert body["implemented"] is True
     assert body["reason"] == "missing_api_key"
     assert body["tools"] == [tool.name for tool in COPILOT_TOOLS]
     assert "anthropic" not in sys.modules
 
 
 def test_propose_without_key_is_503_and_writes_no_proposal(agent_client, A, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     response = agent_client.post("/api/copilot/propose",
                                  json={"entity_type": "PERSON", "proposed_action": "redact"},
                                  headers=A)
@@ -115,7 +125,7 @@ def test_propose_without_key_is_503_and_writes_no_proposal(agent_client, A, monk
     assert "anthropic" not in sys.modules
 
 
-def test_status_with_key_is_available_but_not_implemented(agent_client, A, monkeypatch):
+def test_status_with_key_is_available_and_hides_key(agent_client, A, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-a-real-key")
     status = agent_client.get("/api/insights/status", headers=A)
     assert status.status_code == 200
@@ -123,17 +133,21 @@ def test_status_with_key_is_available_but_not_implemented(agent_client, A, monke
     assert status.json()["reason"] == "not_implemented"
     assert "sk-test-not-a-real-key" not in status.text
 
-    response = agent_client.post("/api/copilot/propose",
-                                 json={"entity_type": "PERSON", "proposed_action": "redact"},
-                                 headers=A)
-    assert response.status_code == 503
-    assert "CopilotNotImplemented" in response.json()["detail"]
-    # The scaffold must not import the SDK just to report that it cannot run.
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-not-a-real-key")
+    c_status = agent_client.get("/api/copilot/status", headers=A)
+    assert c_status.status_code == 200
+    assert c_status.json()["available"] is True
+    assert c_status.json()["implemented"] is True
+    assert c_status.json()["reason"] is None
+    assert "gsk-test-not-a-real-key" not in c_status.text
     assert "anthropic" not in sys.modules
 
 
 def test_agent_units_fail_closed_without_a_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     copilot = CopilotAgent()
     insights = AuditInsightsAgent()
     assert copilot.available is False and insights.available is False
@@ -144,9 +158,6 @@ def test_agent_units_fail_closed_without_a_key(monkeypatch):
 
 
 def test_agent_units_with_a_key_report_not_implemented():
-    request = ProposePolicyChangeInput(entity_type="PERSON", proposed_action="redact")
-    with pytest.raises(AgentNotImplemented):
-        CopilotAgent(api_key="sk-test").propose(request)
     with pytest.raises(AgentNotImplemented):
         AuditInsightsAgent(api_key="sk-test").summarize(
             SummarizeWeekInput(week_start=date(2026, 12, 1)))
@@ -163,8 +174,12 @@ def test_tool_names_are_unique_and_registered():
 
 @pytest.mark.parametrize("tool,payload", [
     (COPILOT_TOOLS[0], {}),
-    (COPILOT_TOOLS[1], {"entity_type": "PERSON", "proposed_action": "redact"}),
-    (COPILOT_TOOLS[2], {"entity_type": "PERSON", "proposed_action": "redact"}),
+    (COPILOT_TOOLS[1], {}),
+    (COPILOT_TOOLS[2], {"changes": [{"entity_type": "PERSON", "action": "redact"}]}),
+    (COPILOT_TOOLS[3], {"changes": [{"entity_type": "PERSON", "action": "redact"}]}),
+    (COPILOT_TOOLS[4], {"operation": "add", "term_placeholders": ["{TERM_1}"]}),
+    (COPILOT_TOOLS[5], {"operation": "add", "domain_placeholders": ["{TERM_1}"]}),
+    (COPILOT_TOOLS[6], {"operation": "add", "label": "SALARY", "description": "Employee salary or pay rate"}),
     (INSIGHTS_TOOLS[0], {}),
     (INSIGHTS_TOOLS[1], {"week_start": date(2026, 12, 1)}),
     (INSIGHTS_TOOLS[2], {}),
@@ -201,8 +216,6 @@ def test_every_tool_is_typed_and_declares_read_only():
 # === Service stubs ===
 
 def test_service_stubs_raise_explicitly():
-    with pytest.raises(SimulationUnavailable):
-        simulate_policy_change("PERSON", "redact")
     with pytest.raises(AnomalyUnavailable):
         detect_anomalies(1, datetime(2026, 11, 30), datetime(2026, 12, 7))
     with pytest.raises(AuditQueryUnavailable):

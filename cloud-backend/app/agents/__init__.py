@@ -4,7 +4,8 @@ Importing this package is cheap and safe: it does not import `anthropic`, does n
 environment beyond constructing an agent, and does not touch the database.
 """
 from .audit_insights import AuditInsightsAgent
-from .copilot import AgentDisabled, AgentNotImplemented, AgentUnavailable, CopilotAgent
+from .copilot import (AgentDisabled, AgentInputRejected, AgentNotImplemented, AgentUnavailable,
+                      CopilotAgent, CopilotChatResult)
 from .tools import (
     COPILOT_TOOLS,
     INSIGHTS_TOOLS,
@@ -17,11 +18,13 @@ from .tools import (
 
 __all__ = [
     "AgentDisabled",
+    "AgentInputRejected",
     "AgentNotImplemented",
     "AgentUnavailable",
     "AuditInsightsAgent",
     "COPILOT_TOOLS",
     "CopilotAgent",
+    "CopilotChatResult",
     "INSIGHTS_TOOLS",
     "ProposePolicyChangeInput",
     "SummarizeWeekInput",
