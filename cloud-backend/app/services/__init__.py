@@ -5,7 +5,8 @@ of them is imported by the existing policy/audit routes, so enabling an agent fl
 current behaviour.
 """
 from .anomaly import AnomalyUnavailable, AnomalyWindow, VALID_METHODS, detect_anomalies
-from .audit_query import AuditBucket, AuditQuery, AuditQueryUnavailable, query_audit_metadata
+from .audit_query import (AuditBucket, AuditQuery, AuditQueryInvalid, AuditQueryUnavailable,
+                          execute_readonly_audit_sql, query_audit_metadata, validate_readonly_sql)
 from .policy_apply import (PolicyConflictError, PolicyNotFoundError, PolicyValidationError,
                            PolicyWriteError, apply_policy_batch, create_policy_row,
                            delete_policy_row, guard_critical_secret, update_policy_row)
@@ -20,7 +21,10 @@ __all__ = [
     "AnomalyWindow",
     "AuditBucket",
     "AuditQuery",
+    "AuditQueryInvalid",
     "AuditQueryUnavailable",
+    "execute_readonly_audit_sql",
+    "validate_readonly_sql",
     "SimulationResult",
     "SimulationUnavailable",
     "VALID_METHODS",
