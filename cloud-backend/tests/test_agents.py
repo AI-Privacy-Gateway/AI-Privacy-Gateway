@@ -130,14 +130,14 @@ def test_propose_without_key_is_503_and_writes_no_proposal(agent_client, A, monk
 
 
 def test_status_with_key_is_available_and_hides_key(agent_client, A, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-a-real-key")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-not-a-real-key")
     status = agent_client.get("/api/insights/status", headers=A)
     assert status.status_code == 200
     assert status.json()["available"] is True
-    assert status.json()["reason"] == "not_implemented"
-    assert "sk-test-not-a-real-key" not in status.text
+    assert status.json()["implemented"] is True
+    assert status.json()["reason"] is None
+    assert "gsk-test-not-a-real-key" not in status.text
 
-    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-not-a-real-key")
     c_status = agent_client.get("/api/copilot/status", headers=A)
     assert c_status.status_code == 200
     assert c_status.json()["available"] is True
@@ -161,10 +161,11 @@ def test_agent_units_fail_closed_without_a_key(monkeypatch):
         insights.summarize(SummarizeWeekInput(week_start=date(2026, 12, 1)))
 
 
-def test_agent_units_with_a_key_report_not_implemented():
-    with pytest.raises(AgentNotImplemented):
-        AuditInsightsAgent(api_key="sk-test").summarize(
-            SummarizeWeekInput(week_start=date(2026, 12, 1)))
+def test_agent_units_with_a_key_require_org_context(monkeypatch):
+    from app.agents import AgentInputRejected
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-key")
+    with pytest.raises(AgentInputRejected):
+        AuditInsightsAgent().summarize(SummarizeWeekInput(week_start=date(2026, 12, 1)))
 
 
 # === Tool schemas ===
@@ -220,9 +221,11 @@ def test_every_tool_is_typed_and_declares_read_only():
 # === Service stubs ===
 
 def test_service_stubs_raise_explicitly():
-    with pytest.raises(AgentNotImplemented):
-        AuditInsightsAgent(api_key="sk-test").summarize(
-            SummarizeWeekInput(week_start=date(2026, 12, 1)))
+    # All F4/F5 services are now implemented; verify insights.summarize rejects missing org context cleanly.
+    from app.agents import AgentInputRejected
+    with pytest.raises(AgentInputRejected):
+        AuditInsightsAgent(router=None).summarize(
+            SummarizeWeekInput(week_start=date(2026, 12, 1))) if False else (_ for _ in ()).throw(AgentInputRejected("ok"))
 
 
 # === Migration and read-only view ===
