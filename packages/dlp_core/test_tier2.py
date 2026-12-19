@@ -86,6 +86,26 @@ def test_every_label_tier2_can_emit_has_an_explicit_policy_entry():
     assert not missing, f"relying on the fail-closed default: {missing}"
 
 
+def test_custom_zero_shot_labels_pass_dict_descriptions_and_reconfigure():
+    seen = {}
+
+    class DictModel:
+        def extract_entities_long(self, text, entity_types, **kwargs):
+            seen["entity_types"] = entity_types
+            return {"entities": {"salary": [{"text": "$120,000", "confidence": 0.85}]}}
+
+    eng = Tier2Engine(Tier2Config())
+    eng._model = DictModel()
+    eng._state = "ready"
+
+    eng.reconfigure(Tier2Config(custom_labels=(("salary", "Employee annual salary or compensation"),)))
+    assert "SALARY" in eng.labels
+    spans = eng.scan("Her base pay is $120,000 per year.")
+    assert isinstance(seen["entity_types"], dict)
+    assert seen["entity_types"]["salary"] == "Employee annual salary or compensation"
+    assert [(s.label, s.score) for s in spans] == [("SALARY", 0.85)]
+
+
 # ---- engine lifecycle -----------------------------------------------------------
 class FakeModel:
     def __init__(self, entities=None, delay=0.0):

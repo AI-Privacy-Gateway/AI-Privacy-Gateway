@@ -44,9 +44,12 @@ class Tier2Config:
     window_chars: int = 6000        # text is scanned in windows of this size (budget checked between them)
     window_overlap: int = 200
     enabled: bool = True
+    # Zero-shot custom labels synced from cloud tenant-config: ((lowercase_label, description), ...)
+    custom_labels: tuple[tuple[str, str], ...] = ()
 
     @property
     def label_set(self) -> frozenset[str]:
         """Canonical (post-mapping) uppercase labels this tier can emit."""
         from .engine import map_label
-        return frozenset(map_label(l) for l in self.labels)
+        all_labels = (*self.labels, *(lbl for lbl, _ in self.custom_labels))
+        return frozenset(map_label(l) for l in all_labels)

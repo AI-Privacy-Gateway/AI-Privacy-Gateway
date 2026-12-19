@@ -149,14 +149,17 @@ def detect(text: str) -> DetectionResult:
     return _pipeline.run(text)
 
 
-def apply_tenant_config(deny_terms, tenant_domains, image_policy=None) -> None:
-    """Hot-apply the cloud-managed tenant settings: Tier 1 deny terms + internal-only domains, and the
-    image policy (default | block | warn; see app/multimodal/pipeline.py)."""
+def apply_tenant_config(deny_terms, tenant_domains, image_policy=None, custom_labels=None) -> None:
+    """Hot-apply the cloud-managed tenant settings: Tier 1 deny terms + internal-only domains,
+    the image policy, and Tier 2 zero-shot custom semantic labels."""
     from dataclasses import replace
     global IMAGE_POLICY
     if image_policy in IMAGE_POLICIES:
         IMAGE_POLICY = image_policy
     _tier1.reconfigure(replace(_tier1.config, deny_terms=tuple(deny_terms), tenant_domains=tuple(tenant_domains)))
+    if custom_labels is not None:
+        pairs = tuple((k.strip().lower(), v.strip()) for k, v in custom_labels.items())
+        _tier2.reconfigure(replace(_tier2.config, custom_labels=pairs))
 
 
 def detect_file(text: str) -> DetectionResult:
