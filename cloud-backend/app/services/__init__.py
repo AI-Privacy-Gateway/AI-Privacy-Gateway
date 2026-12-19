@@ -4,7 +4,7 @@ Every service in this package is metadata-only and fails explicitly while unimpl
 of them is imported by the existing policy/audit routes, so enabling an agent flag cannot change
 current behaviour.
 """
-from .anomaly import AnomalyUnavailable, AnomalyWindow, detect_anomalies
+from .anomaly import AnomalyUnavailable, AnomalyWindow, VALID_METHODS, detect_anomalies
 from .audit_query import AuditBucket, AuditQuery, AuditQueryUnavailable, query_audit_metadata
 from .policy_apply import (PolicyConflictError, PolicyNotFoundError, PolicyValidationError,
                            PolicyWriteError, apply_policy_batch, create_policy_row,
@@ -23,6 +23,7 @@ __all__ = [
     "AuditQueryUnavailable",
     "SimulationResult",
     "SimulationUnavailable",
+    "VALID_METHODS",
     "detect_anomalies",
     "query_audit_metadata",
     "simulate_policy_change",
