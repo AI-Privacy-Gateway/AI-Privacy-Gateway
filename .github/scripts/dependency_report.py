@@ -164,6 +164,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--component", required=True)
     parser.add_argument("--path")
     parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--json-report", help="Optional path for the complete scanner result as JSON")
     args = parser.parse_args(argv)
     try:
         result = run_scan(args.kind, args.component, args.timeout, args.path)
@@ -174,6 +175,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             with Path(summary_path).open("a", encoding="utf-8") as summary:
                 summary.write(f"## Dependency audit — `{args.component}`\n\n- Scanner: `{args.kind}`\n- Result: **incomplete — {exc}**\n\n")
         return 2
+    if args.json_report:
+        try:
+            report_path = Path(args.json_report)
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(
+                json.dumps(
+                    {
+                        "component": args.component,
+                        "kind": args.kind,
+                        "status": result["status"],
+                        "dependencies": result.get("dependencies"),
+                        "vulnerable": result.get("vulnerable", []),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                ) + "\n",
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            print(f"Could not write dependency JSON report: {exc}", file=sys.stderr)
+            return 2
     report = render_summary(args.component, args.kind, result)
     print(report, end="")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")

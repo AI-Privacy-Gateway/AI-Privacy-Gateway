@@ -91,7 +91,7 @@ jobs:
             --summary "$SUMMARY_PATH"
       - name: Upload local backend test reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: local-backend-test-reports
           path: |
@@ -298,6 +298,16 @@ jobs:
         run: python .github/scripts/test_external_test_report.py
       - name: Test local-backend test-result verification fixtures
         run: python .github/scripts/test_local_backend_test_report.py
+      - name: Test native OCR runtime preflight fixtures
+        run: python .github/scripts/test_ocr_runtime_preflight.py
+      - name: Test native OCR runtime smoke fixtures
+        run: python .github/scripts/test_ocr_runtime_smoke.py
+      - name: Test native OCR test-result verification fixtures
+        run: python .github/scripts/test_ocr_native_test_report.py
+      - name: Test OCR dependency audit classification fixtures
+        run: python .github/scripts/test_ocr_dependency_audit_summary.py
+      - name: Test OCR artifact manifest fixtures
+        run: python .github/scripts/test_ocr_artifact_manifest.py
       - name: Audit CI tooling resolved dependencies
         run: python .github/scripts/dependency_report.py pip-audit --component ci-tooling --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()[\"purelib\"])')" --timeout 300
       - name: Report Ruff formatting and mypy baselines

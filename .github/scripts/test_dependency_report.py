@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import io
 import json
+import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 import dependency_report
@@ -94,6 +96,48 @@ class DependencyReportTests(unittest.TestCase):
     def test_entry_point_scanner_not_installed(self) -> None:
         with patch.object(dependency_report.shutil, "which", return_value=None), redirect_stderr(io.StringIO()):
             self.assertEqual(dependency_report.main(["pip-audit", "--component", "ci-tooling"]), 2)
+
+    def test_entry_point_optional_json_report(self) -> None:
+        result = {
+            "status": "vulnerabilities",
+            "dependencies": 2,
+            "vulnerable": [
+                {"name": "setuptools", "version": "78.1.0", "vulns": [{"id": "PYSEC-1"}]}
+            ],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            report_path = Path(temp) / "nested" / "dependency-findings.json"
+            argv = [
+                "dependency_report.py",
+                "pip-audit",
+                "--component",
+                "local-backend-ocr",
+                "--json-report",
+                str(report_path),
+            ]
+            with patch.object(dependency_report, "run_scan", return_value=result), redirect_stdout(io.StringIO()), patch.object(dependency_report.sys, "argv", argv):
+                self.assertEqual(dependency_report.main(), 0)
+            stored = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(stored["component"], "local-backend-ocr")
+            self.assertEqual(stored["status"], "vulnerabilities")
+            self.assertEqual(stored["dependencies"], 2)
+            self.assertEqual(stored["vulnerable"], result["vulnerable"])
+
+    def test_entry_point_json_report_write_failure_is_blocking(self) -> None:
+        result = {"status": "clean", "dependencies": 1, "vulnerable": []}
+        with tempfile.TemporaryDirectory() as temp:
+            blocker = Path(temp) / "not-a-directory"
+            blocker.write_text("x", encoding="utf-8")
+            argv = [
+                "dependency_report.py",
+                "pip-audit",
+                "--component",
+                "local-backend-ocr",
+                "--json-report",
+                str(blocker / "report.json"),
+            ]
+            with patch.object(dependency_report, "run_scan", return_value=result), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), patch.object(dependency_report.sys, "argv", argv):
+                self.assertEqual(dependency_report.main(), 2)
 
 
 if __name__ == "__main__":

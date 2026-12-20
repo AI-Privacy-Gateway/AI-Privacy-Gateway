@@ -12,6 +12,7 @@ FAST_EXPECTED = (
     "code-quality",
     "secret-scanning",
     "local-backend",
+    "ocr-multimodal",
     "cloud-backend",
     "extension",
     "dashboard",
@@ -23,6 +24,7 @@ INTEGRATION_EXPECTED = (
     "cloud-integration",
     "local-container",
     "cloud-container",
+    "ocr-integration",
 )
 
 
@@ -82,3 +84,16 @@ if __name__ == "__main__":
         needs[expected[-1]] = "success"
         expect_fail(json.dumps(needs), "non-object job", expected)
         check_cli(expected, label)
+
+    for expected, ocr_job in (
+        (FAST_EXPECTED, "ocr-multimodal"),
+        (INTEGRATION_EXPECTED, "ocr-integration"),
+    ):
+        missing_ocr = {
+            name: {"result": "success"} for name in expected if name != ocr_job
+        }
+        expect_fail(json.dumps(missing_ocr), f"missing {ocr_job} job", expected)
+        for result in ("failure", "cancelled", "skipped", "neutral", None):
+            needs = {name: {"result": "success"} for name in expected}
+            needs[ocr_job] = {"result": result}
+            expect_fail(json.dumps(needs), f"{ocr_job} {result} result", expected)

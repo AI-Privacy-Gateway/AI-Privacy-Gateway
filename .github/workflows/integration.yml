@@ -18,6 +18,7 @@ permissions:
 env:
   PYTHON_VERSION: "3.12"
   TRIVY_VERSION: "0.77.0"
+  TESSERACT_VERSION: "5.3.4"
 
 jobs:
   local-integration:
@@ -472,10 +473,149 @@ jobs:
           fi
           echo "cloud container readiness passed"
 
+  ocr-integration:
+    name: ocr-integration (native tesseract)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements*.txt
+            local-backend/requirements.txt
+            local-backend/requirements-ocr.txt
+            .github/requirements-ci.txt
+            packages/dlp_core/pyproject.toml
+      - name: Install dependencies (CPU-only torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Install OCR Python requirements
+        run: |
+          python -m pip freeze --all > ocr-python-baseline.txt
+          python -m pip install -r local-backend/requirements-ocr.txt
+          python -m pip freeze --all > ocr-python-resolved.txt
+          python -m pip check
+      - name: Verify required OCR Python imports
+        run: |
+          python - <<'PY'
+          import importlib
+
+          modules = ("PIL", "numpy", "pymupdf", "pytest", "pytesseract")
+          missing = []
+          for name in modules:
+              try:
+                  importlib.import_module(name)
+              except Exception as exc:
+                  missing.append(f"{name}: {exc}")
+          if missing:
+              raise SystemExit("missing required OCR Python imports: " + "; ".join(missing))
+          print("Required OCR Python imports available: " + ", ".join(modules))
+          PY
+      - name: Install pinned pip-audit
+        run: |
+          python -m pip install pip-audit==2.9.0
+          python -m pip freeze --all > ocr-python-final.txt
+      - name: Audit OCR-enabled local resolved dependencies
+        run: |
+          set -euo pipefail
+          python .github/scripts/dependency_report.py pip-audit \
+            --component local-backend-ocr \
+            --path "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+            --timeout 300 \
+            --json-report ocr-dependency-findings.json 2>&1 | tee ocr-dependency-audit.txt
+      - name: Classify inherited and OCR-introduced dependency findings
+        run: |
+          set -euo pipefail
+          python .github/scripts/ocr_dependency_audit_summary.py \
+            --findings ocr-dependency-findings.json \
+            --baseline ocr-python-baseline.txt \
+            --ocr-resolved ocr-python-resolved.txt \
+            --final ocr-python-final.txt \
+            --output ocr-dependency-classification.json \
+            --append-text ocr-dependency-audit.txt
+      - name: Install native OCR runtime packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            tesseract-ocr \
+            tesseract-ocr-eng \
+            tesseract-ocr-ara \
+            fonts-dejavu-core
+      - name: Verify native OCR runtime preflight
+        env:
+          OCR_RUNTIME_SUMMARY: ocr-runtime-summary.json
+        run: |
+          python .github/scripts/ocr_runtime_preflight.py \
+            --expected-tesseract-version "$TESSERACT_VERSION" \
+            --package-source "Ubuntu 24.04 official archive via apt-get" \
+            --summary "$OCR_RUNTIME_SUMMARY"
+      - name: Run English and Arabic OCR runtime smoke checks
+        env:
+          OCR_SMOKE_SUMMARY: ocr-smoke-summary.json
+        run: python .github/scripts/ocr_runtime_smoke.py --summary "$OCR_SMOKE_SUMMARY"
+      - name: Run mandatory native OCR tests
+        id: ocr-native-tests
+        working-directory: local-backend
+        env:
+          DLP_VAULT_PERSIST: "false"
+          DLP_FILE_STRICT: "false"
+        run: |
+          status=0
+          python -m pytest -q --strict-markers \
+            -m "ocr_native and not postgres" \
+            --junitxml=ocr-native-results.xml || status=$?
+          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Verify mandatory native OCR tests executed
+        if: always()
+        working-directory: local-backend
+        env:
+          JUNIT_PATH: ocr-native-results.xml
+          PYTEST_EXIT_CODE: ${{ steps.ocr-native-tests.outputs.exit_code }}
+          PYTEST_OUTCOME: ${{ steps.ocr-native-tests.outcome }}
+          SUMMARY_PATH: ocr-native-summary.json
+        run: |
+          args=(
+            --junit "$JUNIT_PATH"
+            --exit-code "${PYTEST_EXIT_CODE:-1}"
+            --summary "$SUMMARY_PATH"
+          )
+          if [[ "${PYTEST_OUTCOME:-}" == "cancelled" ]]; then
+            args+=(--cancelled)
+          fi
+          python ../.github/scripts/ocr_native_test_report.py "${args[@]}"
+      - name: Record OCR integration artifact availability
+        if: always()
+        run: python .github/scripts/ocr_artifact_manifest.py --root . --output ocr-artifact-manifest.json
+      - name: Upload OCR integration reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ocr-integration-reports
+          path: |
+            ocr-runtime-summary.json
+            ocr-smoke-summary.json
+            ocr-dependency-audit.txt
+            ocr-dependency-findings.json
+            ocr-dependency-classification.json
+            ocr-python-baseline.txt
+            ocr-python-resolved.txt
+            ocr-python-final.txt
+            ocr-artifact-manifest.json
+            local-backend/ocr-native-results.xml
+            local-backend/ocr-native-summary.json
+          if-no-files-found: ignore
+
   integration-required:
     name: integration-required
     if: always()
-    needs: [local-integration, cloud-integration, local-container, cloud-container]
+    needs: [local-integration, cloud-integration, local-container, cloud-container, ocr-integration]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -489,4 +629,4 @@ jobs:
           python3 .github/scripts/integration_gate.py
           --gate-name integration-required
           --expected local-integration cloud-integration
-          local-container cloud-container
+          local-container cloud-container ocr-integration

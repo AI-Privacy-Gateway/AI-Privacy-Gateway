@@ -13,8 +13,19 @@ import json
 import os
 import sys
 import xml.etree.ElementTree as ET
-from collections import Counter
 from pathlib import Path
+
+from junit_report_utils import (
+    ResultVerificationError,
+    base_test_name,
+    case_status,
+    ensure_zero_exit,
+    parse_junit_report,
+    testcase_id,
+    write_json_summary,
+)
+
+LABEL = "local backend"
 
 # Required deterministic OCR tests by JUnit classname and base test name.
 # Parameterized tests map to the expected number of generated testcases.
@@ -66,89 +77,15 @@ NATIVE_OCR_TESTS: dict[str, tuple[str, ...]] = {
 }
 
 
-class ResultVerificationError(ValueError):
-    """The local backend report does not prove the required test contract."""
-
-
-def _local_name(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
-
-
-def testcase_id(case: ET.Element) -> str:
-    classname = case.get("classname", "")
-    name = case.get("name", "")
-    return f"{classname}.{name}" if classname else name
-
-
-def _base_test_name(name: str) -> str:
-    return name.split("[", 1)[0]
-
-
 def _required_base_test_name(name: str) -> str:
     if "[" not in name and "]" not in name:
         return name
     if not name.endswith("]") or name.count("[") != 1:
-        raise ResultVerificationError(f"local backend JUnit report has an ambiguous test identifier: {name}")
+        raise ResultVerificationError(f"{LABEL} JUnit report has an ambiguous test identifier: {name}")
     base, _, parameter = name.partition("[")
     if not base or not parameter[:-1]:
-        raise ResultVerificationError(f"local backend JUnit report has an ambiguous test identifier: {name}")
+        raise ResultVerificationError(f"{LABEL} JUnit report has an ambiguous test identifier: {name}")
     return base
-
-
-def _case_status(case: ET.Element) -> str:
-    tags = [_local_name(child.tag) for child in case]
-    outcome_tags = [tag for tag in tags if tag in ("failure", "error", "skipped")]
-    identifier = testcase_id(case)
-    if len(outcome_tags) > 1:
-        raise ResultVerificationError(
-            f"local backend JUnit testcase has conflicting outcomes: {identifier}"
-        )
-    if "error" in tags:
-        return "error"
-    if "failure" in tags:
-        return "failure"
-    if "skipped" in tags:
-        return "skipped"
-    return "passed"
-
-
-def _is_collection_error(case: ET.Element) -> bool:
-    for child in case:
-        if _local_name(child.tag) == "error":
-            message = (child.get("message") or "").lower()
-            if "collection" in message:
-                return True
-    return False
-
-
-def _validate_junit_counters(root: ET.Element) -> None:
-    root_name = _local_name(root.tag)
-    if root_name not in ("testsuite", "testsuites"):
-        raise ResultVerificationError("local backend JUnit report has an unexpected root element")
-
-    suites = [root]
-    suites.extend(node for node in root.iter() if node is not root and _local_name(node.tag) == "testsuite")
-    for suite in suites:
-        cases = [node for node in suite.iter() if _local_name(node.tag) == "testcase"]
-        actual = {
-            "tests": len(cases),
-            "failures": sum(any(_local_name(child.tag) == "failure" for child in case) for case in cases),
-            "errors": sum(any(_local_name(child.tag) == "error" for child in case) for case in cases),
-            "skipped": sum(any(_local_name(child.tag) == "skipped" for child in case) for case in cases),
-        }
-        for counter, observed in actual.items():
-            declared = suite.get(counter)
-            if declared is None:
-                continue
-            try:
-                declared_count = int(declared)
-            except ValueError as exc:
-                raise ResultVerificationError(f"local backend JUnit {counter} counter is invalid") from exc
-            if declared_count < 0 or declared_count != observed:
-                raise ResultVerificationError(
-                    f"local backend JUnit {counter} counter is inconsistent: "
-                    f"declared={declared_count} observed={observed}"
-                )
 
 
 def _module_name_from_junit(testcase_name: str) -> str:
@@ -173,62 +110,15 @@ def verify_report(
     timed_out: bool = False,
     cancelled: bool = False,
 ) -> dict[str, object]:
-    report_path = Path(path)
-
-    if timed_out:
-        raise ResultVerificationError("local backend test execution timed out")
-    if cancelled:
-        raise ResultVerificationError("local backend test execution was cancelled")
-
-    if not report_path.is_file():
-        raise ResultVerificationError(f"local backend JUnit report is missing: {report_path}")
-
-    try:
-        root = ET.parse(report_path).getroot()
-    except (OSError, ET.ParseError) as exc:
-        raise ResultVerificationError(f"local backend JUnit report is malformed: {exc}") from exc
-
-    _validate_junit_counters(root)
-    cases = [node for node in root.iter() if _local_name(node.tag) == "testcase"]
-    if not cases:
-        raise ResultVerificationError("local backend JUnit report contains zero testcases")
-
-    identifiers = [testcase_id(case) for case in cases]
-    if any(not identifier for identifier in identifiers):
-        raise ResultVerificationError("local backend JUnit report contains a testcase without an identifier")
-    duplicates = sorted(identifier for identifier, count in Counter(identifiers).items() if count > 1)
-    if duplicates:
-        raise ResultVerificationError(
-            "local backend JUnit report contains duplicate testcase identifiers: " + ", ".join(duplicates)
-        )
-
-    statuses: list[str] = []
-    collection_errors: list[str] = []
-    errors: list[str] = []
-    failures: list[str] = []
-    skipped: list[str] = []
-    for case in cases:
-        identifier = testcase_id(case)
-        status = _case_status(case)
-        statuses.append(status)
-        if status == "error":
-            if _is_collection_error(case):
-                collection_errors.append(identifier)
-            else:
-                errors.append(identifier)
-        elif status == "failure":
-            failures.append(identifier)
-        elif status == "skipped":
-            skipped.append(identifier)
-
-    if collection_errors:
-        raise ResultVerificationError(
-            "local backend JUnit report contains collection error(s): " + ", ".join(collection_errors)
-        )
-    if errors:
-        raise ResultVerificationError("local backend JUnit report contains test error(s): " + ", ".join(errors))
-    if failures:
-        raise ResultVerificationError("local backend JUnit report contains test failure(s): " + ", ".join(failures))
+    report = parse_junit_report(
+        path,
+        label=LABEL,
+        timed_out=timed_out,
+        cancelled=cancelled,
+    )
+    cases = list(report.cases)
+    identifiers = list(report.identifiers)
+    statuses = list(report.statuses)
 
     required_modules = set(REQUIRED_DETERMINISTIC_OCR_TESTS)
     module_skips = []
@@ -246,7 +136,7 @@ def verify_report(
 
     for case in cases:
         classname = case.get("classname", "")
-        base_name = _base_test_name(case.get("name", ""))
+        base_name = base_test_name(case.get("name", ""))
         if base_name in NATIVE_OCR_TESTS.get(classname, ()):
             raise ResultVerificationError(
                 f"native OCR test was not excluded from Fast CI selection: {testcase_id(case)}"
@@ -321,18 +211,15 @@ def verify_report(
             "required deterministic OCR test(s) were skipped unexpectedly: " + ", ".join(sorted(skipped_ocr))
         )
 
-    if exit_code != 0:
-        raise ResultVerificationError(
-            f"local backend pytest returned unexpected exit code {exit_code}; expected 0"
-        )
+    ensure_zero_exit(exit_code, label=LABEL)
 
     deterministic_cases = [
         case
         for module in sorted(required_modules)
         for case in module_cases[module]
-        if _base_test_name(case.get("name", "")) not in NATIVE_OCR_TESTS.get(module, ())
+        if base_test_name(case.get("name", "")) not in NATIVE_OCR_TESTS.get(module, ())
     ]
-    deterministic_statuses = [_case_status(case) for case in deterministic_cases]
+    deterministic_statuses = [case_status(case, label=LABEL) for case in deterministic_cases]
     deterministic_skipped = deterministic_statuses.count("skipped")
     deterministic_executed = len(deterministic_cases) - deterministic_skipped
     deterministic_passed = deterministic_statuses.count("passed")
@@ -358,7 +245,7 @@ def verify_report(
         "exit_code": exit_code,
         "timed_out": timed_out,
         "cancelled": cancelled,
-        "junit_path": str(report_path),
+        "junit_path": str(report.path),
         "total_test_count": len(cases),
         "total_passed": statuses.count("passed"),
         "total_failed": statuses.count("failure"),
@@ -378,11 +265,7 @@ def verify_report(
 
 
 def write_summary(path: str | None, summary: dict[str, object]) -> None:
-    if not path:
-        return
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_json_summary(path, summary)
 
 
 def append_step_summary(summary: dict[str, object]) -> None:
