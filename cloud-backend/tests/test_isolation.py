@@ -99,6 +99,12 @@ def test_agent_proposals_and_insights_are_isolated(agent_client, A, B):
     assert agent_client.post("/api/copilot/propose",
                              json={"entity_type": "PERSON", "proposed_action": "redact"},
                              headers=B).status_code == 404
+    # B cannot approve or reject A's proposal; A's proposal and policy stay unchanged.
+    a_pid = a_props[0]["id"]
+    assert agent_client.post(f"/api/copilot/proposals/{a_pid}/approve", headers=B).status_code == 404
+    assert agent_client.post(f"/api/copilot/proposals/{a_pid}/reject", headers=B).status_code == 404
+    assert agent_client.get("/api/policies/PERSON", headers=A).json()["action"] == "faker"
+    assert agent_client.get("/api/copilot/proposals", headers=A).json()[0]["status"] == "proposed"
     # The query stub reports unavailable instead of falling back to an unscoped table read.
     assert agent_client.post("/api/insights/query", json={"hours": 24},
                              headers=A).status_code == 503

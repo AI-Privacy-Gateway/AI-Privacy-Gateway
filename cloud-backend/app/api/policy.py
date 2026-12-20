@@ -18,11 +18,29 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_serializer
 
 from app.auth import Caller, require_org, require_org_or_endpoint
-from app.db import Organization, Policy, PolicyChange, get_db, log_admin_action, log_policy_change
+from app.db import Organization, Policy, PolicyChange, get_db
+from app.services.policy_apply import (
+    PolicyConflictError,
+    PolicyNotFoundError,
+    PolicyValidationError,
+    PolicyWriteError,
+    create_policy_row,
+    delete_policy_row,
+    update_policy_row,
+)
 from app.timeutils import utc_z
-from dlp_core.policy import IMMUTABLE_CRITICAL_SECRETS, normalize_label
 
 router = APIRouter(prefix="/api/policies", tags=["policies"])
+
+
+def _http_error(exc: PolicyWriteError) -> HTTPException:
+    if isinstance(exc, PolicyNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, PolicyConflictError):
+        return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, PolicyValidationError):
+        return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=400, detail=str(exc))
 
 Action = Literal["faker", "redact", "keep", "block"]
 EntityType = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True,
@@ -111,70 +129,26 @@ def get_policy(entity_type: str, org: Organization = Depends(require_org), db=De
 @router.post("", response_model=PolicyResponse, status_code=201)
 def create_policy(body: PolicyCreate, org: Organization = Depends(require_org), db=Depends(get_db)):
     """Create a new policy."""
-    if normalize_label(body.entity_type) in IMMUTABLE_CRITICAL_SECRETS and body.action == "keep":
-        raise HTTPException(
-            status_code=400,
-            detail=f"Security violation: critical secret '{body.entity_type}' cannot be configured with Action 'keep'",
-        )
-
-    existing = db.query(Policy).filter(
-        Policy.org_id == org.id, Policy.entity_type == body.entity_type).first()
-    if existing:
-        raise HTTPException(status_code=409, detail=f"Policy for {body.entity_type} already exists")
-    policy = Policy(org_id=org.id, entity_type=body.entity_type, action=body.action)
-    db.add(policy)
-    log_policy_change(db, org, body.entity_type, None, body.action)
-    log_admin_action(db, org, "policy.create", f"{body.entity_type}={body.action}")
-    db.commit()
-    db.refresh(policy)
-    return policy
+    try:
+        return create_policy_row(db, org, body.entity_type, body.action)
+    except PolicyWriteError as exc:
+        raise _http_error(exc) from None
 
 
 @router.put("/{policy_id}", response_model=PolicyResponse)
 def update_policy(policy_id: int, body: PolicyUpdate,
                   org: Organization = Depends(require_org), db=Depends(get_db)):
     """Update a policy."""
-    policy = _own_policy(db, org, policy_id)
-
-    target_type = body.entity_type or policy.entity_type
-    target_action = body.action or policy.action
-
-    if normalize_label(target_type) in IMMUTABLE_CRITICAL_SECRETS and target_action == "keep":
-        raise HTTPException(
-            status_code=400,
-            detail=f"Security violation: critical secret '{target_type}' cannot be configured with Action 'keep'",
-        )
-
-    old_type, old_action = policy.entity_type, policy.action
-    if body.entity_type and body.entity_type != policy.entity_type:
-        clash = db.query(Policy).filter(
-            Policy.org_id == org.id, Policy.entity_type == body.entity_type, Policy.id != policy.id).first()
-        if clash:
-            raise HTTPException(status_code=409, detail=f"Policy for {body.entity_type} already exists")
-        policy.entity_type = body.entity_type
-    if body.action and body.action != policy.action:
-        policy.action = body.action
-        policy.version += 1
-
-    if (policy.entity_type, policy.action) != (old_type, old_action):
-        if policy.entity_type != old_type:           # renamed: the old type loses its policy, the new one gains it
-            log_policy_change(db, org, old_type, old_action, None)
-            log_policy_change(db, org, policy.entity_type, None, policy.action)
-        else:
-            log_policy_change(db, org, policy.entity_type, old_action, policy.action)
-    log_admin_action(db, org, "policy.update", f"policy:{policy.id} {policy.entity_type}={policy.action}")
-    db.commit()
-    db.refresh(policy)
-    return policy
+    try:
+        return update_policy_row(db, org, policy_id, entity_type=body.entity_type, action=body.action)
+    except PolicyWriteError as exc:
+        raise _http_error(exc) from None
 
 
 @router.delete("/{policy_id}", status_code=204)
 def delete_policy(policy_id: int, org: Organization = Depends(require_org), db=Depends(get_db)):
     """Delete a policy."""
-    policy = _own_policy(db, org, policy_id)
-    if policy.is_default:
-        raise HTTPException(status_code=400, detail="Cannot delete default policies")
-    db.delete(policy)
-    log_policy_change(db, org, policy.entity_type, policy.action, None)
-    log_admin_action(db, org, "policy.delete", f"policy:{policy_id} {policy.entity_type}")
-    db.commit()
+    try:
+        delete_policy_row(db, org, policy_id)
+    except PolicyWriteError as exc:
+        raise _http_error(exc) from None

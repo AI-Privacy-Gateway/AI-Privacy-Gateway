@@ -20,8 +20,9 @@ from app.db import Organization, TenantConfig, get_db, log_admin_action
 
 router = APIRouter(prefix="/api/tenant-config", tags=["tenant"])
 
-MAX_TERMS, MAX_DOMAINS = 500, 200
+MAX_TERMS, MAX_DOMAINS, MAX_CUSTOM_LABELS = 500, 200, 50
 _HOST = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$")
+_LABEL = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 _CTRL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -29,6 +30,7 @@ class TenantConfigBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
     deny_terms: list[str] = Field(default_factory=list, max_length=MAX_TERMS)
     tenant_domains: list[str] = Field(default_factory=list, max_length=MAX_DOMAINS)
+    custom_labels: dict[str, str] = Field(default_factory=dict, max_length=MAX_CUSTOM_LABELS)
     # default: images inside Word/Excel/PDF are allowed with a warning, standalone images are blocked.
     # block: any image blocks the file. warn: images are allowed and sent UNCHANGED, with a warning.
     image_policy: Literal["default", "block", "warn"] = "default"
@@ -58,6 +60,20 @@ class TenantConfigBody(BaseModel):
                 out.append(d)
         return out
 
+    @field_validator("custom_labels")
+    @classmethod
+    def _custom_labels(cls, v: dict[str, str]) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for raw_label, raw_desc in v.items():
+            label = (raw_label or "").strip().upper()
+            desc = (raw_desc or "").strip()
+            if not _LABEL.match(label):
+                raise ValueError(f"invalid custom label '{raw_label}'")
+            if not 2 <= len(desc) <= 200 or _CTRL.search(desc):
+                raise ValueError("each custom label description must be 2-200 printable characters")
+            out[label] = desc
+        return out
+
 
 class TenantConfigResponse(TenantConfigBody):
     version: int
@@ -68,7 +84,9 @@ def _load(db, org: Organization) -> TenantConfigResponse:
     if row is None:
         return TenantConfigResponse(version=0)
     return TenantConfigResponse(deny_terms=json.loads(row.deny_terms),
-                                tenant_domains=json.loads(row.tenant_domains), image_policy=row.image_policy,
+                                tenant_domains=json.loads(row.tenant_domains),
+                                custom_labels=json.loads(row.custom_labels or "{}"),
+                                image_policy=row.image_policy,
                                 version=row.version)
 
 
@@ -87,8 +105,10 @@ def put_tenant_config(body: TenantConfigBody, org: Organization = Depends(requir
         row.version += 1
     row.deny_terms = json.dumps(body.deny_terms)
     row.tenant_domains = json.dumps(body.tenant_domains)
+    row.custom_labels = json.dumps(body.custom_labels)
     row.image_policy = body.image_policy
     log_admin_action(db, org, "tenant_config.update",
-                     f"{len(body.deny_terms)} terms, {len(body.tenant_domains)} domains, images={body.image_policy}")
+                     f"{len(body.deny_terms)} terms, {len(body.tenant_domains)} domains, "
+                     f"{len(body.custom_labels)} labels, images={body.image_policy}")
     db.commit()
     return _load(db, org)
