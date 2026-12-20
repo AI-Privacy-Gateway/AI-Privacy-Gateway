@@ -23,4 +23,8 @@ class LLMBadResponse(LLMError):
     """A provider answered but the response was not usable (malformed JSON, no choices...)."""
 
 
-__all__ = ["LLMBadResponse", "LLMError", "LLMUnavailable"]
+class LLMOutboundBlocked(LLMError):
+    """Centralized outbound validator blocked a provider-bound payload before transmission."""
+
+
+__all__ = ["LLMBadResponse", "LLMError", "LLMOutboundBlocked", "LLMUnavailable"]

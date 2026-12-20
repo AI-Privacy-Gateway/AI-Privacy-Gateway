@@ -11,6 +11,24 @@ interface Props {
   onApproved: () => Promise<void> | void;
 }
 
+function formatWarning(code: string): string {
+  const [kind, label] = code.split(":", 2);
+  switch (kind) {
+    case "exposes":
+      return `${label ?? "Label"} is high/critical risk and would be exposed (kept) if approved.`;
+    case "no_cases_for_label":
+      return `No synthetic eval cases exist for ${label ?? "this label"}; impact is unmeasured.`;
+    case "no_op":
+      return `${label ?? "Label"} already uses this action (no-op).`;
+    case "value_dependent_label":
+      return `${label ?? "IP label"} routing depends on public/private IP value at runtime.`;
+    case "unmeasured_static_eval":
+      return `Impact for ${label ?? "this rule"} is unmeasured by static eval cases; affects matching live traffic.`;
+    default:
+      return code;
+  }
+}
+
 export function CopilotPanel({ onApproved }: Props) {
   const [status, setStatus] = useState<CopilotStatus | null>(null);
   const [open, setOpen] = useState(true);
@@ -210,9 +228,11 @@ export function CopilotPanel({ onApproved }: Props) {
                     {" · "}blocked +{p.simulation.newly_blocked}
                   </div>
                   {p.simulation.warnings.length > 0 && (
-                    <div className="flex items-center gap-1.5 text-amber-400">
-                      <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
-                      <span className="mono text-[11px]">{p.simulation.warnings.join(", ")}</span>
+                    <div className="flex items-start gap-1.5 text-amber-400">
+                      <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+                      <span className="text-[11px] leading-snug">
+                        {p.simulation.warnings.map(formatWarning).join(" ")}
+                      </span>
                     </div>
                   )}
                 </div>

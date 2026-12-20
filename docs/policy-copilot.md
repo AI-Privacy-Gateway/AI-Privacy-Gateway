@@ -4,10 +4,13 @@
 
 The Policy Copilot lets organization admins describe policy or deny-term changes in plain language on `http://localhost:5173/policies`, simulates their impact on synthetic cases, and queues a proposal for explicit **Approve / Reject** review.
 
-**Privacy & Safety Guarantees**
-- **Metadata only:** The LLM only sees canonical entity labels, actions, and aggregate simulation counts — never prompt text, vault values, or audit rows.
-- **Deny-term scrubbing:** Quoted deny terms in admin chat messages are replaced with `{TERM_1}`, `{TERM_2}`, ... before any LLM call and resolved locally when saving the proposal.
-- **PII input guard:** Admin messages containing Tier 1 PII/secrets (cards, SSNs, API keys, etc.) are rejected (`400 input_contains_pii`) before reaching any LLM.
+**Trust Boundary & Privacy Guarantees**
+- **Two-tier trust boundary:**
+  - **`cloud-backend` (Trusted Control Plane):** Stores org-scoped policies, `deny_terms`, `tenant_domains`, and `custom_labels` so it can distribute them to enrolled `local-backend` devices. End-user prompts, file contents, vault mappings, and `conversation_id` are never sent to or stored in `cloud-backend`.
+  - **External LLM Providers (Untrusted Third Parties):** Groq, Gemini, and OpenRouter never receive raw `deny_terms`, `tenant_domains`, non-canonical custom policy labels, Tier 1 PII/secrets, or unquoted confidential business terms.
+- **Centralized outbound validation:** `LLMRouter.chat()` runs `_validate_outbound_payload()` before **every** external HTTP request (initial turn, assistant messages, tool arguments, and tool outputs) and blocks (`LLMOutboundBlocked`) if any PII, org term/domain, or custom label appears.
+- **Custom label aliasing:** Non-canonical policy labels (not in `ROUTING_TABLE`) are aliased to opaque `CUSTOM_LABEL_N` identifiers inside tool outputs (`get_active_policy`, `simulate_policy`) and resolved locally.
+- **Deny-term & hostname scrubbing:** Quoted terms and unquoted hostnames in admin chat messages are replaced with `{TERM_N}` placeholders before any LLM call; unquoted org `deny_terms`, `tenant_domains`, and confidentiality-cue business secrets are rejected (`400`).
 - **Approval cannot be skipped:** `apply_policy` is not exposed as a model tool. Changes only take effect via `POST /api/copilot/proposals/{id}/approve`, which re-checks `IMMUTABLE_CRITICAL_SECRETS`, proposal TTL, and staleness (`409` if the policy changed since proposal).
 - **Tenant isolation:** Every route requires the org admin key (`X-API-Key`); all queries and mutations are scoped to `org_id`.
 

@@ -7,7 +7,7 @@ import logging
 import httpx
 import pytest
 
-from app.llm import LLMRouter, LLMUnavailable, ProviderConfig, providers_from_env
+from app.llm import LLMOutboundBlocked, LLMRouter, LLMUnavailable, ProviderConfig, providers_from_env
 
 MSG = [{"role": "user", "content": "hi"}]
 
@@ -233,3 +233,20 @@ def test_providers_from_env_order_models_and_skipping(monkeypatch):
     assert [p.name for p in got] == ["gemini", "groq"]          # order kept, typo + dup dropped
     assert got[1].model == "custom-model"
     assert "OPENROUTER_API_KEY" not in repr(got)
+
+
+def test_outbound_validator_blocks_before_http_call():
+    called = {"n": 0}
+
+    def handler(req):
+        called["n"] += 1
+        return _ok()
+
+    def block_all(msgs, tools):
+        raise LLMOutboundBlocked("outbound_privacy_violation")
+
+    router = _router(handler, "groq")
+    with pytest.raises(LLMOutboundBlocked) as exc:
+        router.chat(MSG, outbound_validator=block_all)
+    assert exc.value.code == "outbound_privacy_violation"
+    assert called["n"] == 0

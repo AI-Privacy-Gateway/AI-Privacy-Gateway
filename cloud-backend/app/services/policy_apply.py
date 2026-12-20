@@ -109,14 +109,17 @@ def update_policy_row(db, org: Organization, policy_id: int, *,
     return policy
 
 
-def delete_policy_row(db, org: Organization, policy_id: int) -> None:
+def delete_policy_row(db, org: Organization, policy_id: int, *, commit: bool = True) -> None:
     policy = _own_policy(db, org, policy_id)
     if policy.is_default:
         raise PolicyValidationError("Cannot delete default policies")
     db.delete(policy)
     log_policy_change(db, org, policy.entity_type, policy.action, None)
     log_admin_action(db, org, "policy.delete", f"policy:{policy_id} {policy.entity_type}")
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
 
 def apply_policy_batch(
@@ -126,11 +129,13 @@ def apply_policy_batch(
     *,
     expected_current: Optional[Mapping[str, Optional[str]]] = None,
     audit_action: str = "copilot.apply",
+    commit: bool = True,
 ) -> list[Policy]:
     """Validate and apply a batch of (entity_type, action) changes atomically.
 
     If `expected_current` is given, every label's live action must still match it (None = did
     not exist), otherwise PolicyConflictError is raised and nothing is written.
+    Set `commit=False` when composing inside a larger atomic transaction.
     """
     if not changes:
         raise PolicyValidationError("No policy changes provided")
@@ -145,12 +150,12 @@ def apply_policy_batch(
         guard_critical_secret(label, act)
         normalized.append((label, act))
 
-    by_label = {
-        p.entity_type: p
-        for p in db.query(Policy).filter(
-            Policy.org_id == org.id, Policy.entity_type.in_([l for l, _ in normalized])
-        ).all()
-    }
+    q = db.query(Policy).filter(
+        Policy.org_id == org.id, Policy.entity_type.in_([l for l, _ in normalized])
+    )
+    if db.bind is not None and db.bind.dialect.name != "sqlite":
+        q = q.with_for_update()
+    by_label = {p.entity_type: p for p in q.all()}
 
     if expected_current is not None:
         for label, _ in normalized:
@@ -175,9 +180,12 @@ def apply_policy_batch(
 
     summary = ", ".join(f"{l}={a}" for l, a in normalized)
     log_admin_action(db, org, audit_action, summary[:255])
-    db.commit()
-    for row in touched:
-        db.refresh(row)
+    if commit:
+        db.commit()
+        for row in touched:
+            db.refresh(row)
+    else:
+        db.flush()
     return touched
 
 

@@ -23,7 +23,7 @@ from typing import Any, Callable, Optional, Sequence
 
 import httpx
 
-from .errors import LLMBadResponse, LLMUnavailable
+from .errors import LLMBadResponse, LLMOutboundBlocked, LLMUnavailable
 from .providers import ProviderConfig, providers_from_env
 
 log = logging.getLogger("doppel.llm")
@@ -130,19 +130,24 @@ class LLMRouter:
         return out
 
     def chat(self, messages: list[dict], *, tools: Optional[list[dict]] = None,
-             json_mode: bool = False, temperature: float = 0.0) -> LLMResult:
+             json_mode: bool = False, temperature: float = 0.0,
+             deadline: Optional[float] = None,
+             outbound_validator: Optional[Callable[[list[dict], Optional[list[dict]]], None]] = None) -> LLMResult:
+        if outbound_validator is not None:
+            outbound_validator(messages, tools)
         if not self._providers:
             raise LLMUnavailable("llm_no_provider")
-        start = self._clock()
+        effective_deadline = deadline if deadline is not None else (self._clock() + self._budget)
         tried = 0
         for p in self._providers:
-            if self._clock() - start >= self._budget:
+            rem = effective_deadline - self._clock()
+            if rem <= 0:
                 raise LLMUnavailable("llm_budget_exceeded")
             if not self._usable(p.name):
                 continue
             tried += 1
             try:
-                return self._call(p, messages, tools, json_mode, temperature)
+                return self._call(p, messages, tools, json_mode, temperature, timeout=min(self._timeout, max(0.05, rem)))
             except LLMBadResponse:
                 continue          # _call already recorded the code/cooldown for this provider
         raise LLMUnavailable("llm_all_providers_failed" if tried else "llm_all_cooling_down")
@@ -163,7 +168,7 @@ class LLMRouter:
                 st.cooldown_until = max(st.cooldown_until, self._clock() + cooldown)
         log.warning("llm provider=%s code=%s", name, code)   # code only: no bodies, no prompts
 
-    def _call(self, p: ProviderConfig, messages, tools, json_mode, temperature) -> LLMResult:
+    def _call(self, p: ProviderConfig, messages, tools, json_mode, temperature, *, timeout: Optional[float] = None) -> LLMResult:
         body: dict[str, Any] = {"model": p.model, "messages": messages, "temperature": temperature}
         if tools:
             body["tools"] = tools
@@ -172,7 +177,7 @@ class LLMRouter:
             body["response_format"] = {"type": "json_object"}
         try:
             resp = self._client.post(
-                p.url, json=body, timeout=self._timeout,
+                p.url, json=body, timeout=self._timeout if timeout is None else timeout,
                 headers={"Authorization": f"Bearer {p.api_key}", "Content-Type": "application/json"})
         except httpx.TimeoutException:
             self._mark(p.name, "timeout", COOLDOWN_SERVER_S)

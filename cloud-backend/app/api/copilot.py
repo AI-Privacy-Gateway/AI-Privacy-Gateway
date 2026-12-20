@@ -93,6 +93,8 @@ class ChatResponse(BaseModel):
     provider: str
     model: str
     proposal: Optional[ProposalResponse] = None
+    proposals: list[ProposalResponse] = Field(default_factory=list)
+    partial: bool = False
 
 
 def _serialize_proposal(p: CopilotProposal) -> ProposalResponse:
@@ -125,12 +127,45 @@ def _serialize_proposal(p: CopilotProposal) -> ProposalResponse:
     )
 
 
-def _own_proposal(db, org: Organization, proposal_id: int) -> CopilotProposal:
-    p = (db.query(CopilotProposal)
-         .filter(CopilotProposal.id == proposal_id, CopilotProposal.org_id == org.id)
-         .first())
+def _claim_proposal(db, org: Organization, proposal_id: int, target_status: str) -> CopilotProposal:
+    """Atomically lock and transition a pending proposal from 'proposed' to `target_status`.
+
+    Uses SELECT ... FOR UPDATE (row-level lock on PostgreSQL) plus a conditional UPDATE
+    WHERE status = 'proposed' so concurrent approve/reject calls can never both succeed.
+    """
+    p = (
+        db.query(CopilotProposal)
+        .filter(CopilotProposal.id == proposal_id, CopilotProposal.org_id == org.id)
+        .with_for_update()
+        .first()
+    )
     if p is None:
         raise HTTPException(status_code=404, detail="Proposal not found")
+    if p.status != "proposed":
+        raise HTTPException(status_code=409, detail=f"Proposal is already {p.status}")
+
+    now = utcnow()
+    if now - p.created_at > timedelta(hours=_proposal_ttl_hours()):
+        db.query(CopilotProposal).filter(
+            CopilotProposal.id == proposal_id,
+            CopilotProposal.org_id == org.id,
+            CopilotProposal.status == "proposed",
+        ).update({"status": "expired", "decided_at": now}, synchronize_session=False)
+        db.commit()
+        raise HTTPException(status_code=409, detail="Proposal expired")
+
+    updated = (
+        db.query(CopilotProposal)
+        .filter(
+            CopilotProposal.id == proposal_id,
+            CopilotProposal.org_id == org.id,
+            CopilotProposal.status == "proposed",
+        )
+        .update({"status": target_status, "decided_at": now}, synchronize_session=False)
+    )
+    if updated != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Proposal already processed")
     return p
 
 
@@ -198,27 +233,29 @@ def copilot_chat(body: ChatRequest, org: Organization = Depends(require_org), db
         provider=result.provider,
         model=result.model,
         proposal=_serialize_proposal(result.proposal) if result.proposal else None,
+        proposals=[_serialize_proposal(p) for p in result.proposals],
+        partial=result.partial,
     )
 
 
 @router.post("/proposals/{proposal_id}/approve", response_model=ProposalResponse)
 def approve_proposal(proposal_id: int, org: Organization = Depends(require_org), db=Depends(get_db)):
-    """Explicit admin approval: validates, checks staleness/TTL, and applies the proposal."""
-    proposal = _own_proposal(db, org, proposal_id)
-    if proposal.status != "proposed":
-        raise HTTPException(status_code=409, detail=f"Proposal is already {proposal.status}")
-
-    if utcnow() - proposal.created_at > timedelta(hours=_proposal_ttl_hours()):
-        proposal.status = "expired"
-        proposal.decided_at = utcnow()
-        db.commit()
-        raise HTTPException(status_code=409, detail="Proposal expired")
+    """Explicit admin approval: transaction-safe claim, validates, checks staleness/TTL, and applies."""
+    proposal = _claim_proposal(db, org, proposal_id, "applied")
 
     if proposal.deny_terms_json:
         spec = json.loads(proposal.deny_terms_json)
         op = spec.get("operation")
         kind = spec.get("kind", "deny_terms")
-        row = db.get(TenantConfig, org.id)
+        tc_q = db.query(TenantConfig).filter(TenantConfig.org_id == org.id)
+        if db.bind is not None and db.bind.dialect.name != "sqlite":
+            tc_q = tc_q.with_for_update()
+        row = tc_q.first()
+        live_version = row.version if row is not None else 0
+        expected_version = spec.get("expected_version")
+        if expected_version is not None and live_version != expected_version:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Tenant configuration changed since proposal")
         if row is None:
             row = TenantConfig(org_id=org.id, version=1)
             db.add(row)
@@ -229,6 +266,7 @@ def approve_proposal(proposal_id: int, org: Organization = Depends(require_org),
             desc = spec["description"]
             act = spec.get("action")
             labels_map: dict[str, str] = json.loads(row.custom_labels or "{}")
+            was_custom = lbl in labels_map
             if op == "add":
                 labels_map[lbl] = desc
             elif op == "remove":
@@ -237,13 +275,14 @@ def approve_proposal(proposal_id: int, org: Organization = Depends(require_org),
             if op == "add" and act:
                 try:
                     guard_critical_secret(lbl, act)
-                    apply_policy_batch(db, org, [(lbl, act)], audit_action="copilot.approve_semantic_label")
+                    apply_policy_batch(db, org, [(lbl, act)], audit_action="copilot.approve_semantic_label", commit=False)
                 except PolicyWriteError as exc:
+                    db.rollback()
                     raise HTTPException(status_code=400, detail=str(exc)) from None
-            elif op == "remove":
+            elif op == "remove" and was_custom:
                 pol = db.query(Policy).filter(Policy.org_id == org.id, Policy.entity_type == lbl).first()
                 if pol is not None and not pol.is_default:
-                    delete_policy_row(db, org, pol.id)
+                    delete_policy_row(db, org, pol.id, commit=False)
             log_admin_action(db, org, "copilot.approve_semantic_label", f"proposal:{proposal.id} {lbl} op={op}")
         elif kind == "internal_domains":
             items = spec.get("domains") or []
@@ -284,14 +323,14 @@ def approve_proposal(proposal_id: int, org: Organization = Depends(require_org),
         try:
             for label, action in pairs:
                 guard_critical_secret(label, action)
-            apply_policy_batch(db, org, pairs, expected_current=expected, audit_action="copilot.approve")
+            apply_policy_batch(db, org, pairs, expected_current=expected, audit_action="copilot.approve", commit=False)
         except PolicyConflictError as exc:
+            db.rollback()
             raise HTTPException(status_code=409, detail=str(exc)) from None
         except (PolicyValidationError, PolicyWriteError) as exc:
+            db.rollback()
             raise HTTPException(status_code=400, detail=str(exc)) from None
 
-    proposal.status = "applied"
-    proposal.decided_at = utcnow()
     db.commit()
     db.refresh(proposal)
     return _serialize_proposal(proposal)
@@ -299,12 +338,8 @@ def approve_proposal(proposal_id: int, org: Organization = Depends(require_org),
 
 @router.post("/proposals/{proposal_id}/reject", response_model=ProposalResponse)
 def reject_proposal(proposal_id: int, org: Organization = Depends(require_org), db=Depends(get_db)):
-    """Reject a pending proposal without touching any policy."""
-    proposal = _own_proposal(db, org, proposal_id)
-    if proposal.status != "proposed":
-        raise HTTPException(status_code=409, detail=f"Proposal is already {proposal.status}")
-    proposal.status = "rejected"
-    proposal.decided_at = utcnow()
+    """Reject a pending proposal atomically without touching any policy."""
+    proposal = _claim_proposal(db, org, proposal_id, "rejected")
     log_admin_action(db, org, "copilot.reject", f"proposal:{proposal.id}")
     db.commit()
     db.refresh(proposal)

@@ -65,6 +65,11 @@ class SimulationResult:
     newly_faked: int = 0
     newly_kept: int = 0
     newly_blocked: int = 0
+    entity_changed: int = 0
+    entity_newly_redacted: int = 0
+    entity_newly_faked: int = 0
+    entity_newly_kept: int = 0
+    entity_newly_exposed: int = 0
     labels: tuple[LabelDiff, ...] = ()
     warnings: tuple[str, ...] = ()
 
@@ -78,7 +83,13 @@ class SimulationResult:
             "case_set": self.case_set, "cases": self.cases, "changed": self.changed,
             "blocked": self.blocked, "newly_redacted": self.newly_redacted,
             "newly_faked": self.newly_faked, "newly_kept": self.newly_kept,
-            "newly_blocked": self.newly_blocked, "warnings": list(self.warnings),
+            "newly_blocked": self.newly_blocked,
+            "entity_changed": self.entity_changed,
+            "entity_newly_redacted": self.entity_newly_redacted,
+            "entity_newly_faked": self.entity_newly_faked,
+            "entity_newly_kept": self.entity_newly_kept,
+            "entity_newly_exposed": self.entity_newly_exposed,
+            "warnings": list(self.warnings),
             "labels": [{"label": d.label, "before": d.before, "after": d.after,
                         "spans": d.spans, "cases": d.cases} for d in self.labels],
         }
@@ -154,8 +165,20 @@ def simulate_policy_changes(changes: Mapping[str, str], *, current: Optional[Map
     before_p, after_p = _policy(current, {}), _policy(current, overrides)
 
     changed = blocked = n_red = n_fak = n_keep = n_blk = 0
+    ent_changed = ent_red = ent_fak = ent_keep = ent_exposed = 0
     for case in cases:
         b, a = _outcome(before_p, case), _outcome(after_p, case)
+        for s in case.expected_spans:
+            val = case.text[s.start:s.end]
+            eb = before_p.action_for(s.label, val)
+            ea = after_p.action_for(s.label, val)
+            if ea != eb:
+                ent_changed += 1
+                ent_red += ea is Action.REDACT
+                ent_fak += ea is Action.FAKER
+                ent_keep += ea is Action.KEEP
+                if ea is Action.KEEP and a is not Action.BLOCK:
+                    ent_exposed += 1
         if a is Action.BLOCK:
             blocked += 1
         if b is None or a is None or a == b:
@@ -187,6 +210,9 @@ def simulate_policy_changes(changes: Mapping[str, str], *, current: Optional[Map
         changes=tuple((l, a.name.lower()) for l, a in overrides.items()), case_set=case_set,
         cases=len(cases), changed=changed, blocked=blocked, newly_redacted=n_red,
         newly_faked=n_fak, newly_kept=n_keep, newly_blocked=n_blk,
+        entity_changed=ent_changed, entity_newly_redacted=ent_red,
+        entity_newly_faked=ent_fak, entity_newly_kept=ent_keep,
+        entity_newly_exposed=ent_exposed,
         labels=tuple(diffs), warnings=tuple(warnings))
 
 
