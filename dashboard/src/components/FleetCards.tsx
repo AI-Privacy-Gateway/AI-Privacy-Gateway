@@ -84,10 +84,25 @@ export function EnrollKeyCard() {
 }
 
 const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+const formatLabels = (m: Record<string, string>) =>
+  Object.entries(m).map(([k, v]) => `${k}: ${v}`).join("\n");
+const parseLabels = (s: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const row of lines(s)) {
+    const idx = row.indexOf(":");
+    if (idx > 0) {
+      const k = row.slice(0, idx).trim().toUpperCase();
+      const v = row.slice(idx + 1).trim();
+      if (k && v) out[k] = v;
+    }
+  }
+  return out;
+};
 
 export function DetectionCard() {
   const [terms, setTerms] = useState("");
   const [domains, setDomains] = useState("");
+  const [customLabels, setCustomLabels] = useState("");
   const [images, setImages] = useState<ImagePolicy>("default");
   const [version, setVersion] = useState<number | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -95,6 +110,7 @@ export function DetectionCard() {
   useEffect(() => {
     api.getTenantConfig().then((c) => {
       setTerms(c.deny_terms.join("\n")); setDomains(c.tenant_domains.join("\n"));
+      setCustomLabels(formatLabels(c.custom_labels ?? {}));
       setImages(c.image_policy); setVersion(c.version);
     }).catch((e) => setNote({ ok: false, text: msg(e) }));
   }, []);
@@ -102,8 +118,15 @@ export function DetectionCard() {
   const save = async (ev: React.FormEvent) => {
     ev.preventDefault();
     try {
-      const c = await api.putTenantConfig({ deny_terms: lines(terms), tenant_domains: lines(domains), image_policy: images });
-      setTerms(c.deny_terms.join("\n")); setDomains(c.tenant_domains.join("\n")); setVersion(c.version);
+      const c = await api.putTenantConfig({
+        deny_terms: lines(terms),
+        tenant_domains: lines(domains),
+        custom_labels: parseLabels(customLabels),
+        image_policy: images,
+      });
+      setTerms(c.deny_terms.join("\n")); setDomains(c.tenant_domains.join("\n"));
+      setCustomLabels(formatLabels(c.custom_labels ?? {}));
+      setVersion(c.version);
       setNote({ ok: true, text: `Saved (version ${c.version}). Devices pick it up on their next sync.` });
     } catch (e) { setNote({ ok: false, text: msg(e) }); }
   };
@@ -124,6 +147,10 @@ export function DetectionCard() {
 
       <label className="eyebrow block mb-1">Internal domains (hostnames under these are masked)</label>
       <textarea className={box} rows={3} value={domains} onChange={(e) => setDomains(e.target.value)} placeholder="corp.acme.com" />
+
+      <label className="eyebrow block mt-4 mb-1">Semantic AI labels (GLiNER2 zero-shot — LABEL: description)</label>
+      <textarea className={box} rows={3} value={customLabels} onChange={(e) => setCustomLabels(e.target.value)} placeholder={"SALARY: Employee salary, pay rate, or compensation amount"} />
+      <p className="text-[11.5px] text-[var(--muted)] mt-1">Unlike exact deny terms above, GLiNER2 detects these semantically by description.</p>
 
       <label className="eyebrow block mt-4 mb-1">Images inside files</label>
       <select className={box} value={images} onChange={(e) => setImages(e.target.value as ImagePolicy)}>

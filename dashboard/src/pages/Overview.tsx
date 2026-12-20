@@ -12,6 +12,7 @@ import {
   Cell,
 } from "recharts";
 import { api, type AuditStats, type AuditEvent, type Timeseries } from "../api/client";
+import { WeeklySummaryCard } from "../components/WeeklySummaryCard";
 import { KpiCard } from "../components/KpiCard";
 import { ShieldCheck, Ban, Activity, Clock } from "lucide-react";
 import { formatNumber, formatTime, parseUtc } from "../lib/utils";
@@ -125,6 +126,8 @@ export function Overview() {
           Aggregated activity across all enrolled local backends.
         </p>
       </div>
+
+      <WeeklySummaryCard />
 
       {/* KPI grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

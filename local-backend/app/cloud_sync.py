@@ -432,17 +432,24 @@ _tenant_version: Optional[int] = None
 
 
 def apply_tenant_config(cfg: dict) -> bool:
-    """Apply {"deny_terms": [...], "tenant_domains": [...], "version": n} to Tier 1. Re-validated
-    here even though the cloud validates: this is what decides what is masked on the device."""
+    """Apply {"deny_terms": [...], "tenant_domains": [...], "custom_labels": {...}, "version": n}."""
     global _tenant_version
     terms = cfg.get("deny_terms", [])
     domains = cfg.get("tenant_domains", [])
-    if not (isinstance(terms, list) and isinstance(domains, list)
+    raw_labels = cfg.get("custom_labels") or {}
+    if not (isinstance(terms, list) and isinstance(domains, list) and isinstance(raw_labels, dict)
             and all(isinstance(t, str) and 2 <= len(t.strip()) <= 100 for t in terms)
             and all(isinstance(d, str) and re.fullmatch(r"[A-Za-z0-9.-]{1,253}", d) for d in domains)
-            and len(terms) <= 500 and len(domains) <= 200):
+            and len(terms) <= 500 and len(domains) <= 200 and len(raw_labels) <= 50):
         logger.warning("Ignored malformed tenant config")
         return False
+    custom_labels: dict[str, str] = {}
+    for k, v in raw_labels.items():
+        if not (isinstance(k, str) and _LABEL_RE.match(k.strip().upper())
+                and isinstance(v, str) and 2 <= len(v.strip()) <= 200):
+            logger.warning("Ignored malformed tenant config")
+            return False
+        custom_labels[k.strip().upper()] = v.strip()
     image_policy = cfg.get("image_policy", "default")
     if image_policy not in ("default", "block", "warn"):
         logger.warning("Ignored malformed tenant config")
@@ -451,9 +458,13 @@ def apply_tenant_config(cfg: dict) -> bool:
     if version is not None and version == _tenant_version:
         return False
     from app.pipeline import engine
-    engine.apply_tenant_config([t.strip() for t in terms], [d.lower() for d in domains], image_policy)
+    engine.apply_tenant_config(
+        [t.strip() for t in terms], [d.lower() for d in domains], image_policy,
+        custom_labels=custom_labels,
+    )
     _tenant_version = version if isinstance(version, int) else None
-    logger.info("Applied tenant config: %d deny terms, %d internal domains", len(terms), len(domains))
+    logger.info("Applied tenant config: %d deny terms, %d internal domains, %d custom labels",
+                len(terms), len(domains), len(custom_labels))
     return True
 
 

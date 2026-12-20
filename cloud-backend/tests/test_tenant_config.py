@@ -4,7 +4,7 @@ from __future__ import annotations
 
 def test_defaults_are_empty_and_version_zero(client, A):
     assert client.get("/api/tenant-config", headers=A).json() == {
-        "deny_terms": [], "tenant_domains": [], "image_policy": "default", "version": 0}
+        "deny_terms": [], "tenant_domains": [], "custom_labels": {}, "image_policy": "default", "version": 0}
 
 
 def test_admin_sets_and_device_reads(client, A, device):

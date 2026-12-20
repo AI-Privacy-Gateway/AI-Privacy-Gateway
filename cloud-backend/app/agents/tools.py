@@ -1,22 +1,15 @@
 """Typed tool schemas shared by the policy copilot (F4) and audit insights (F5).
 
-This module defines the contract only: names, descriptions, and strict Pydantic input models.
-It makes no API calls and imports no model SDK. The Anthropic client is constructed lazily in
-`copilot.py` / `audit_insights.py`, and only when `ANTHROPIC_API_KEY` is set.
-
-Every input model forbids extra fields. That is deliberate: a free-form `rationale`, `prompt`
+Every input model forbids extra fields (`extra="forbid"`). A free-form `rationale`, `prompt`
 or `text` field would give an agent a place to carry user content into the cloud, which the
-metadata-only rule forbids. The tool result shapes are also metadata only (labels, actions,
-counts, timestamps), never entity values.
-
-Tool names are stable identifiers; feature tracks may add tools but must not rename these
-without updating the schemas and the tests.
+metadata-only rule forbids. `apply_policy` is intentionally NOT a model tool: proposals are
+only applied when an admin explicitly hits the approve endpoint.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Literal, Type
+from typing import Annotated, Literal, Optional, Type
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -27,6 +20,8 @@ EntityType = Annotated[
     StringConstraints(strip_whitespace=True, to_upper=True,
                       pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$"),
 ]
+CaseSet = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
+Placeholder = Annotated[str, StringConstraints(pattern=r"^\{TERM_[1-9][0-9]{0,2}\}$")]
 
 
 class _ToolInput(BaseModel):
@@ -36,24 +31,73 @@ class _ToolInput(BaseModel):
 
 
 class ListPoliciesInput(_ToolInput):
-    """List the caller's policies, optionally filtered by action."""
+    """List the caller's active policies, optionally filtered by action."""
 
     action: Action | None = None
 
 
+class ListLabelsInput(_ToolInput):
+    """List all canonical entity labels, their risk levels, and which are immutable-critical."""
+
+    category: str | None = None
+
+
+class PolicyChangeItem(_ToolInput):
+    """One entity_type -> action change."""
+
+    entity_type: EntityType
+    action: Action
+
+
+class ProposePolicyInput(_ToolInput):
+    """Record one or more proposed policy changes for admin review. Does not apply them."""
+
+    changes: list[PolicyChangeItem] = Field(min_length=1, max_length=20)
+
+
+class SimulatePolicyInput(_ToolInput):
+    """Re-run candidate policy changes against synthetic eval cases without changing anything."""
+
+    changes: list[PolicyChangeItem] = Field(min_length=1, max_length=20)
+    case_set: CaseSet = "default"
+
+
+class ProposeDenyTermsInput(_ToolInput):
+    """Propose adding or removing tenant deny-term placeholders (e.g. {TERM_1}) for admin review."""
+
+    operation: Literal["add", "remove"]
+    term_placeholders: list[Placeholder] = Field(min_length=1, max_length=20)
+
+
+class ProposeInternalDomainsInput(_ToolInput):
+    """Propose adding or removing internal domain placeholders (e.g. {TERM_1}) for admin review."""
+
+    operation: Literal["add", "remove"]
+    domain_placeholders: list[Placeholder] = Field(min_length=1, max_length=20)
+
+
+class ProposeSemanticLabelInput(_ToolInput):
+    """Propose adding or removing a zero-shot GLiNER2 semantic label with a natural-language description."""
+
+    operation: Literal["add", "remove"] = "add"
+    label: EntityType
+    description: str = Field(default="", max_length=200)
+    action: Action | None = None
+
+
 class ProposePolicyChangeInput(_ToolInput):
-    """Propose changing one entity type's action. The proposal is not applied automatically."""
+    """Single-change input used by POST /api/copilot/propose."""
 
     entity_type: EntityType
     proposed_action: Action
 
 
 class SimulatePolicyChangeInput(_ToolInput):
-    """Re-run the caller's policy against synthetic eval cases without changing anything."""
+    """Single-change simulation input."""
 
     entity_type: EntityType
     proposed_action: Action
-    case_set: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,63}$")] = "default"
+    case_set: CaseSet = "default"
 
 
 class QueryAuditMetadataInput(_ToolInput):
@@ -76,9 +120,38 @@ class ListAnomaliesInput(_ToolInput):
     hours: Annotated[int, Field(ge=1, le=720)] = 168
 
 
+def _clean_openai_schema(node: dict, defs: Optional[dict] = None) -> dict:
+    """Inline $defs/$ref and collapse nullable anyOf so Groq/Gemini OpenAI-compat accept it."""
+    if defs is None:
+        defs = node.get("$defs") or {}
+    if "$ref" in node:
+        ref_name = node["$ref"].rsplit("/", 1)[-1]
+        return _clean_openai_schema(dict(defs.get(ref_name, {})), defs)
+
+    out: dict = {}
+    if "anyOf" in node:
+        non_null = [x for x in node["anyOf"] if x != {"type": "null"}]
+        if len(non_null) == 1:
+            merged = dict(non_null[0])
+            if "description" in node:
+                merged["description"] = node["description"]
+            return _clean_openai_schema(merged, defs)
+
+    for k, v in node.items():
+        if k in ("$defs", "title"):
+            continue
+        if k == "properties" and isinstance(v, dict):
+            out[k] = {pk: _clean_openai_schema(pv, defs) for pk, pv in v.items()}
+        elif k == "items" and isinstance(v, dict):
+            out[k] = _clean_openai_schema(v, defs)
+        else:
+            out[k] = v
+    return out
+
+
 @dataclass(frozen=True, slots=True)
 class ToolSpec:
-    """One tool as the model sees it. `read_only` is enforced by the feature track, not here."""
+    """One tool as the model sees it. `read_only` is enforced by the agent runner."""
 
     name: str
     description: str
@@ -90,31 +163,65 @@ class ToolSpec:
         return self.input_model.model_json_schema()
 
     def to_anthropic(self) -> dict:
-        """The shape `client.messages.create(tools=[...])` expects. No API call is made."""
         return {
             "name": self.name,
             "description": self.description,
             "input_schema": self.input_schema(),
         }
 
+    def to_openai(self) -> dict:
+        """OpenAI-compatible function tool schema (Groq, Gemini, OpenRouter)."""
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": _clean_openai_schema(self.input_schema()),
+            },
+        }
+
 
 COPILOT_TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
-        name="list_policies",
-        description="List the organization's entity-type policies, optionally by action.",
+        name="get_active_policy",
+        description="List the organization's active entity-type policies, optionally filtered by action.",
         input_model=ListPoliciesInput,
         read_only=True,
     ),
     ToolSpec(
-        name="simulate_policy_change",
-        description="Simulate one policy change against synthetic cases; changes nothing.",
-        input_model=SimulatePolicyChangeInput,
+        name="list_labels",
+        description="List canonical entity labels, default actions, risk levels, and immutable-critical flags.",
+        input_model=ListLabelsInput,
         read_only=True,
     ),
     ToolSpec(
-        name="propose_policy_change",
-        description="Record a proposed action change for an admin to review. Does not apply it.",
-        input_model=ProposePolicyChangeInput,
+        name="simulate_policy",
+        description="Simulate candidate policy changes against synthetic cases; changes nothing.",
+        input_model=SimulatePolicyInput,
+        read_only=True,
+    ),
+    ToolSpec(
+        name="propose_policy",
+        description="Record proposed policy changes for admin review and approval. Does not apply them.",
+        input_model=ProposePolicyInput,
+        read_only=False,
+    ),
+    ToolSpec(
+        name="propose_deny_terms",
+        description="Record a proposed deny-term add/remove using {TERM_N} placeholders. Does not apply it.",
+        input_model=ProposeDenyTermsInput,
+        read_only=False,
+    ),
+    ToolSpec(
+        name="propose_internal_domains",
+        description="Record a proposed internal domain/hostname add/remove using {TERM_N} placeholders. Does not apply it.",
+        input_model=ProposeInternalDomainsInput,
+        read_only=False,
+    ),
+    ToolSpec(
+        name="propose_semantic_label",
+        description="Propose a zero-shot GLiNER2 semantic label with a description (and optional policy action) for admin approval.",
+        input_model=ProposeSemanticLabelInput,
         read_only=False,
     ),
 )
@@ -143,7 +250,7 @@ INSIGHTS_TOOLS: tuple[ToolSpec, ...] = (
 TOOLS: tuple[ToolSpec, ...] = COPILOT_TOOLS + INSIGHTS_TOOLS
 TOOLS_BY_NAME: dict[str, ToolSpec] = {tool.name: tool for tool in TOOLS}
 
-if len(TOOLS_BY_NAME) != len(TOOLS):  # a duplicate name would silently shadow a tool
+if len(TOOLS_BY_NAME) != len(TOOLS):
     raise RuntimeError("duplicate agent tool name")
 
 
@@ -154,10 +261,17 @@ __all__ = [
     "EventType",
     "INSIGHTS_TOOLS",
     "ListAnomaliesInput",
+    "ListLabelsInput",
     "ListPoliciesInput",
+    "PolicyChangeItem",
+    "ProposeDenyTermsInput",
+    "ProposeInternalDomainsInput",
     "ProposePolicyChangeInput",
+    "ProposePolicyInput",
+    "ProposeSemanticLabelInput",
     "QueryAuditMetadataInput",
     "SimulatePolicyChangeInput",
+    "SimulatePolicyInput",
     "SummarizeWeekInput",
     "TOOLS",
     "TOOLS_BY_NAME",

@@ -5,9 +5,10 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.8
 
+httpx>=0.27   # runtime: app/llm router calls the free LLM providers over HTTP (also used by tests)
+
 # Dev/test
 pytest>=8.0
-httpx>=0.27
 
 sqlalchemy>=2.1.2
 alembic>=1.13

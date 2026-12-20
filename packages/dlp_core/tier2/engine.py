@@ -225,8 +225,13 @@ class Tier2Engine:
                 _lock_wait_total_ms += _lock_wait_ms
 
                 _t_infer = time.perf_counter()
+                entity_arg: Any = list(self.config.labels)
+                if self.config.custom_labels:
+                    entity_arg = {lbl: lbl for lbl in self.config.labels}
+                    for lbl, desc in self.config.custom_labels:
+                        entity_arg[lbl] = desc or lbl
                 result = self._model.extract_entities_long(
-                    window, entity_types=list(self.config.labels), threshold=self.config.threshold,
+                    window, entity_types=entity_arg, threshold=self.config.threshold,
                     chunk_size=self.config.chunk_size, chunk_overlap=self.config.chunk_overlap,
                     include_confidence=True, include_spans=True)
                 _infer_ms = (time.perf_counter() - _t_infer) * 1000
@@ -307,6 +312,10 @@ class Tier2Engine:
         return out
 
     # -- lifecycle ---------------------------------------------------------
+    def reconfigure(self, config: Tier2Config) -> None:
+        """Swap Tier2Config at runtime (e.g. synced custom zero-shot labels) without reloading the model."""
+        self.config = config
+
     def warmup(self) -> bool:
         """Load the model and run one tiny inference. Call at startup, off the request path."""
         self._ensure_model()
