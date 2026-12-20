@@ -47,6 +47,8 @@ Examples:
 | `doppel_refiner_suppressed_total` | counter | Spans suppressed by a refiner (`refiner`) |
 | `doppel_refiner_duration_seconds` | histogram | Refiner latency by `refiner`, `status` |
 | `doppel_ocr_words_total` | counter | OCR words by `status` |
+| `doppel_ocr_duration_seconds` | histogram | OCR latency per call by `status` (`ok`, `failed`, `timeout`) |
+| `doppel_visual_duration_seconds` | histogram | F3 visual stage latency by `stage` (`faces`, `codes`, `signatures`) |
 | `doppel_visual_regions_total` | counter | Faces/signatures/codes by `label`, `source` |
 | `doppel_gateway_requests_total` | counter | Gateway calls by `route`, `status` |
 | `doppel_audit_events_total` | counter | Audit events by `event_type` |
