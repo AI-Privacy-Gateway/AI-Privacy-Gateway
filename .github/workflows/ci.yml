@@ -52,6 +52,59 @@ jobs:
           DLP_FILE_STRICT: "false"
         run: python -m pytest -q --strict-markers -m "not postgres"
 
+  # ── F3 OCR + visual PII with the real engines ─────────────────────────────
+  # The OCR extra, native Tesseract (eng + ara) and the pinned face model, so the real-engine
+  # tests run here instead of skipping. Any OCR/visual test that still skips fails the job.
+  ocr-multimodal:
+    name: ocr-multimodal (pytest, real engines)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements*.txt
+            packages/dlp_core/pyproject.toml
+            local-backend/requirements-ocr.txt
+      - name: Install Tesseract (eng + ara)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-ara
+          tesseract --version | head -n 1
+          tesseract --list-langs | grep -qx eng
+          tesseract --list-langs | grep -qx ara
+      - name: Install dependencies (CPU-only torch + OCR extra)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt -r local-backend/requirements-ocr.txt
+      - name: Fetch and verify the pinned visual models
+        run: |
+          set -euo pipefail
+          if python scripts/fetch_model.py --list | grep -q '^face-yunet:'; then
+            python scripts/fetch_model.py --name face-yunet
+            python scripts/fetch_model.py --verify
+          else
+            echo "No face model is pinned at this revision; visual tests will report it."
+          fi
+      - name: Run tests with the real OCR and visual engines
+        working-directory: local-backend
+        env:
+          DLP_VAULT_PERSIST: "false"
+          DLP_FILE_STRICT: "false"
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/ocr-pytest.txt"
+          python -m pytest -q --strict-markers -m "not postgres" -rs | tee "$report"
+          if grep -E "^SKIPPED .*(tesseract|Tesseract|OCR extra|YuNet|face model|No module named '(PIL|cv2|numpy)')" "$report"; then
+            echo "OCR/visual tests skipped in the job that exists to run them"
+            exit 1
+          fi
+
   # ── Cloud backend, without PostgreSQL ─────────────────────────────────────
   cloud-backend:
     name: cloud-backend (pytest)
@@ -303,15 +356,15 @@ jobs:
           fi
           exit "$scanner_status"
 
-  # ── Gate for branch protection: one required check instead of seven ───────
-  # All seven upstream jobs are mandatory. The only passing result is success.
+  # ── Gate for branch protection: one required check instead of eight ───────
+  # All eight upstream jobs are mandatory. The only passing result is success.
   # failure, cancelled, skipped, or a missing job fails this check. Needs JSON
   # is an environment variable so the shell never interpolates it. The expected
   # job list is passed to the shared gate script instead of reimplemented here.
   required:
     name: required-checks
     if: always()
-    needs: [code-quality, secret-scanning, local-backend, cloud-backend, extension, dashboard, website]
+    needs: [code-quality, secret-scanning, local-backend, ocr-multimodal, cloud-backend, extension, dashboard, website]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -324,5 +377,5 @@ jobs:
         run: >-
           python3 .github/scripts/integration_gate.py
           --gate-name required-checks
-          --expected code-quality secret-scanning local-backend
+          --expected code-quality secret-scanning local-backend ocr-multimodal
           cloud-backend extension dashboard website
