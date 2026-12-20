@@ -10,12 +10,16 @@ Importing this package only loads the protocol and the pure-Python adapter.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import os
+import time
+from typing import Iterator
 
 from dlp_core.features import env_flag
 
 from .adapter import OcrAdapter, OcrText, StubOcrEngine, box_for_range, normalize_words
-from .base import OcrEngine, OcrUnavailable
+from .base import OcrEngine, OcrFailed, OcrTimeout, OcrUnavailable
 
 #: Read once at import. Tests monkeypatch this attribute; the pipeline calls `ocr_enabled()`.
 OCR_ENABLED = env_flag("DLP_OCR_ENABLED")
@@ -41,6 +45,31 @@ OCR_MAX_PAGES = int(_env_num("DLP_OCR_MAX_PAGES", 50, 1, 2000))
 OCR_MAX_PIXELS = int(_env_num("DLP_OCR_MAX_PIXELS", 40_000_000, 1_000_000, 200_000_000))
 #: Below this effective dpi a page is too large to OCR reliably: block it.
 OCR_MIN_DPI = 100
+#: Wall-clock budget for all OCR of one document: the masking pass AND the verification pass
+#: share it (MultimodalPipeline opens one budget per file). Past it the file is blocked
+#: (`ocr_timeout`). Each single OCR call is also capped by DLP_OCR_PAGE_TIMEOUT_S (engines.py).
+OCR_DOC_TIMEOUT_S = _env_num("DLP_OCR_DOC_TIMEOUT_S", 600, 1, 86_400)
+
+_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar("doppel_ocr_deadline", default=None)
+
+
+@contextlib.contextmanager
+def ocr_budget(seconds: float | None = None) -> Iterator[None]:
+    """Open the per-document OCR budget. Nested calls keep the outer (earlier) deadline, so a
+    handler called inside the pipeline can never extend the file's budget."""
+    deadline = time.monotonic() + (OCR_DOC_TIMEOUT_S if seconds is None else seconds)
+    outer = _DEADLINE.get()
+    token = _DEADLINE.set(deadline if outer is None else min(outer, deadline))
+    try:
+        yield
+    finally:
+        _DEADLINE.reset(token)
+
+
+def budget_remaining() -> float | None:
+    """Seconds left in the current document budget, or None when no budget is open."""
+    deadline = _DEADLINE.get()
+    return None if deadline is None else deadline - time.monotonic()
 
 _ENGINE = None
 _VERIFY_ENGINES = None
@@ -78,7 +107,12 @@ def set_engine(engine, verify_engines: list | None = None) -> None:
 
 
 __all__ = [
+    "OCR_DOC_TIMEOUT_S",
     "OCR_DPI",
+    "OcrFailed",
+    "OcrTimeout",
+    "budget_remaining",
+    "ocr_budget",
     "OCR_ENABLED",
     "OCR_MAX_PAGES",
     "get_engine",

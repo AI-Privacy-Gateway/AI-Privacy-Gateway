@@ -49,7 +49,7 @@ def main() -> int:
     samples = corpus.load(args.corpus)
     try:
         t0 = time.perf_counter()
-        engine = create_engine(args.engine, **ENGINE_KWARGS.get(args.engine, {}))
+        engine = create_engine(args.engine, allow_experimental=True, **ENGINE_KWARGS.get(args.engine, {}))  # the benchmark compares them all
         engine.recognize(corpus.load_image(args.corpus, samples[0], args.dpi))            # warm-up: first call loads lazy state
         out["load_s"] = time.perf_counter() - t0
         out["version"] = str(getattr(engine, "version", "unknown"))

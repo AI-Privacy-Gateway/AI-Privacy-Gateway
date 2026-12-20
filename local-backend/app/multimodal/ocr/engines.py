@@ -8,20 +8,33 @@ Engines return `OcrWord`s in reading order (right-to-left inside Arabic lines, a
 reports it). `char_start`/`char_end` are provisional; `OcrText.from_words` rewrites them to
 match the joined text it hands to the detectors.
 
-`recognize` accepts a path or an RGB uint8 array. The PDF handler passes arrays so an
-unredacted page image is never written to disk by the gateway itself.
+`recognize` accepts a path or an RGB uint8 array. The PDF handler passes arrays, and Tesseract
+gets the page over a pipe, so an unredacted page image is never written to disk.
 
-Selection: DLP_OCR_ENGINE (default `tesseract`), DLP_OCR_LANGS (default `eng+ara`).
+Selection: DLP_OCR_ENGINE (default `tesseract`), DLP_OCR_LANGS (default `eng+ara`). Only
+PRODUCTION_ENGINES are accepted by default; the others are benchmark engines that failed the
+Arabic requirement and need DLP_OCR_ALLOW_EXPERIMENTAL (refused in strict mode regardless).
+Timeouts: DLP_OCR_PAGE_TIMEOUT_S per call (Tesseract is killed when it runs over).
 The choice and its evidence are in docs/adr/0002-ocr-engine-and-scanned-pdf-redaction.md.
 """
 from __future__ import annotations
 
+import copy
+import io
+import logging
 import os
+import shutil
+import signal
+import stat
+import subprocess
+import tempfile
 from typing import Any, Callable, Sequence, Union
 
 from app.multimodal.visual.types import OcrWord
 
-from .base import OcrUnavailable
+from .base import OcrFailed, OcrTimeout, OcrUnavailable
+
+_LOG = logging.getLogger("doppel.ocr")
 
 ImageInput = Union[str, Any]  # path or numpy.ndarray (H, W, 3) uint8 RGB
 
@@ -93,46 +106,146 @@ def denoise_if_noisy(arr, threshold: float):
     return ImageOps.autocontrast(gray.filter(ImageFilter.MedianFilter(3)))
 
 
+def page_timeout() -> float:
+    """Seconds one OCR call may run (DLP_OCR_PAGE_TIMEOUT_S, default 60)."""
+    try:
+        return max(0.1, float(os.environ.get("DLP_OCR_PAGE_TIMEOUT_S", "60")))
+    except ValueError:
+        return 60.0
+
+
+def _tesseract_cmd() -> str | None:
+    return os.environ.get("DLP_OCR_TESSERACT_CMD") or shutil.which("tesseract")
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill the engine and anything it spawned (it runs in its own process group)."""
+    try:
+        if hasattr(os, "killpg"):
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:  # pragma: no cover - Windows
+            proc.kill()
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def run_private(args: Sequence[str], stdin: bytes | None, timeout: float | None) -> tuple[int, bytes]:
+    """Run an OCR binary with the page on stdin and the result on stdout.
+
+    Privacy: the gateway writes no file. In case the engine or a library under it does create
+    temporary files, TMPDIR/TMP/TEMP point at a fresh owner-only (0700) directory that is removed
+    in `finally`, on success, error, timeout or interrupt alike, and the process's cwd is that
+    directory too. On timeout the whole process group is killed before the directory goes.
+    stderr is discarded unread: engines echo recognised text in some error messages."""
+    tmp = tempfile.mkdtemp(prefix="doppel-ocr-")            # mkdtemp: mode 0700, unique name
+    try:
+        os.chmod(tmp, stat.S_IRWXU)
+        env = {**os.environ, "TMPDIR": tmp, "TMP": tmp, "TEMP": tmp, "OMP_THREAD_LIMIT": os.environ.get("OMP_THREAD_LIMIT", "1")}
+        popen_kw: dict[str, Any] = {"start_new_session": True} if os.name == "posix" else {}
+        try:
+            proc = subprocess.Popen(list(args), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, cwd=tmp, env=env, **popen_kw)
+        except OSError as exc:
+            raise OcrUnavailable("tesseract_not_installed") from exc
+        try:
+            out, _ = proc.communicate(stdin, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc)
+            proc.communicate()
+            raise OcrTimeout("ocr_timeout") from None
+        except BaseException:
+            _kill_group(proc)
+            proc.communicate()
+            raise
+        return proc.returncode, out
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def parse_tsv(tsv: str) -> list[OcrWord]:
+    """Tesseract's TSV output -> words. Rows with conf < 0 are layout rows, not words."""
+    rows = tsv.splitlines()
+    if not rows or not rows[0].startswith("level"):
+        raise OcrFailed("ocr_output_unparsable")
+    head = rows[0].split("\t")
+    try:
+        ix = {k: head.index(k) for k in ("left", "top", "width", "height", "conf", "text")}
+    except ValueError:
+        raise OcrFailed("ocr_output_unparsable") from None
+    words: list[OcrWord] = []
+    for row in rows[1:]:
+        cols = row.split("\t")
+        if len(cols) <= ix["text"]:
+            continue
+        try:
+            conf = float(cols[ix["conf"]])
+            x, y, w, h = (float(cols[ix[k]]) for k in ("left", "top", "width", "height"))
+        except ValueError:
+            raise OcrFailed("ocr_output_unparsable") from None
+        text = cols[ix["text"]]
+        if conf < 0 or not text.strip():
+            continue
+        ow = _word(text, x, y, x + w, y + h, conf / 100.0)
+        if ow:
+            words.append(ow)
+    return words
+
+
 class TesseractEngine:
-    """Tesseract 5 (LSTM) via pytesseract. Word boxes and per-word confidence are native."""
+    """Tesseract 5 (LSTM), called as a subprocess: page in on stdin (PNG), TSV out on stdout.
+
+    Not through pytesseract: pytesseract saves the image as /tmp/tess_*_input.PNG with umask
+    permissions (usually world-readable) and leaves it behind if the gateway is killed. Here the
+    unredacted page never touches disk (see `run_private`). Word boxes and confidences are native.
+    `DLP_OCR_TESSERACT_CMD` overrides the binary (bundled installs)."""
 
     name = "tesseract"
+    experimental = False
 
     def __init__(self, langs: str = DEFAULT_LANGS, psm: int = 3, denoise_sigma: float | None = None) -> None:
         self.denoise_sigma = float(os.environ.get("DLP_OCR_DENOISE_SIGMA", "3.0")) if denoise_sigma is None else denoise_sigma
+        cmd = _tesseract_cmd()
+        if not cmd:
+            raise OcrUnavailable("tesseract_not_installed")
         try:
-            import pytesseract
-            version = str(pytesseract.get_tesseract_version())
-            have = set(pytesseract.get_languages(config=""))
-        except Exception as exc:  # noqa: BLE001 - binary missing, wrong PATH, ...
+            rc, out = run_private([cmd, "--version"], None, 30)
+            version = out.decode("utf-8", "replace").split("\n", 1)[0].replace("tesseract", "").strip()
+            rc2, langs_out = run_private([cmd, "--list-langs"], None, 30)
+        except (OcrTimeout, OcrUnavailable) as exc:
             raise OcrUnavailable("tesseract_not_installed") from exc
-        missing = [lang for lang in langs.split("+") if lang not in have]
-        if missing:
+        if rc or rc2 or not version:
+            raise OcrUnavailable("tesseract_not_installed")
+        have = {ln.strip() for ln in langs_out.decode("utf-8", "replace").splitlines()[1:] if ln.strip()}
+        if [lang for lang in langs.split("+") if lang not in have]:
             raise OcrUnavailable("tesseract_language_missing")
-        self._tess = pytesseract
+        self.cmd = cmd
         self.langs, self.psm, self.version = langs, psm, version
         self.available = True
 
-    def recognize(self, image: ImageInput) -> Sequence[OcrWord]:
+    def region_reader(self) -> "TesseractEngine":
+        """The same engine reading a crop as one block of text (psm 6): used for a targeted
+        re-read of regions the full-page layout analysis skipped."""
+        clone = copy.copy(self)
+        clone.psm = 6
+        return clone
+
+    def recognize(self, image: ImageInput, timeout: float | None = None) -> Sequence[OcrWord]:
         arr = _as_array(image)
-        data = self._tess.image_to_data(denoise_if_noisy(arr, self.denoise_sigma), lang=self.langs,
-                                        config=f"--psm {self.psm}", output_type=self._tess.Output.DICT)
-        words: list[OcrWord] = []
-        for i, text in enumerate(data["text"]):
-            conf = float(data["conf"][i])
-            if conf < 0 or not str(text).strip():
-                continue
-            x, y, w, h = (float(data[k][i]) for k in ("left", "top", "width", "height"))
-            ow = _word(str(text), x, y, x + w, y + h, conf / 100.0)
-            if ow:
-                words.append(ow)
-        return words
+        buf = io.BytesIO()
+        denoise_if_noisy(arr, self.denoise_sigma).save(buf, "PNG")     # in memory only
+        rc, out = run_private([self.cmd, "stdin", "stdout", "-l", self.langs, "--psm", str(self.psm), "tsv"],
+                              buf.getvalue(), page_timeout() if timeout is None else timeout)
+        if rc != 0:
+            raise OcrFailed("ocr_engine_error")
+        return parse_tsv(out.decode("utf-8", "replace"))
 
 
 class RapidOcrEngine:
-    """PaddleOCR PP-OCR models on ONNX Runtime (rapidocr_onnxruntime). Line boxes only."""
+    """PaddleOCR PP-OCR models on ONNX Runtime (rapidocr_onnxruntime). Line boxes only.
+    EXPERIMENTAL: benchmark only, fails the Arabic requirement (ADR 0002)."""
 
     name = "rapidocr"
+    experimental = True
 
     def __init__(self, **kwargs: Any) -> None:
         try:
@@ -158,6 +271,7 @@ class PaddleOcrEngine:
     """PaddleOCR 3.x on Paddle Inference. Needs the model hosts reachable on first run."""
 
     name = "paddleocr"
+    experimental = True       # benchmark only: drops digits inside Arabic lines (ADR 0002)
 
     def __init__(self, lang: str = "ar") -> None:
         try:
@@ -189,6 +303,7 @@ class DoctrEngine:
     """docTR (PyTorch) or OnnxTR (same models on ONNX Runtime), whichever is installed."""
 
     name = "doctr"
+    experimental = True       # benchmark only: no Arabic recognition model (ADR 0002)
 
     def __init__(self) -> None:
         predictor: Callable | None = None
@@ -230,16 +345,39 @@ ENGINES: dict[str, Callable[..., Any]] = {
     "doctr": DoctrEngine,
 }
 
+#: Engines validated for production against ADR 0002's selection rule (>= 90% of the PII read on
+#: Arabic and mixed pages). Everything else in ENGINES is benchmark/experimental only.
+PRODUCTION_ENGINES = frozenset({"tesseract"})
+EXPERIMENTAL_ENGINES = frozenset(ENGINES) - PRODUCTION_ENGINES
 
-def create_engine(name: str | None = None, **kwargs: Any):
-    """Build the configured engine. Raises OcrUnavailable (never ImportError) on any failure."""
+_TRUE = {"1", "true", "yes", "on"}
+
+
+def experimental_allowed() -> bool:
+    """DLP_OCR_ALLOW_EXPERIMENTAL: opt in to an engine that has not been validated. Default off.
+    Even when on, a strict-mode pipeline refuses the file (`ocr_engine_experimental`)."""
+    return os.environ.get("DLP_OCR_ALLOW_EXPERIMENTAL", "").strip().lower() in _TRUE
+
+
+def create_engine(name: str | None = None, *, allow_experimental: bool | None = None, **kwargs: Any):
+    """Build the configured engine. Raises OcrUnavailable (never ImportError) on any failure.
+
+    An experimental engine is refused (`ocr_engine_not_validated`) unless the operator opted in
+    with DLP_OCR_ALLOW_EXPERIMENTAL, or the caller is the benchmark (allow_experimental=True)."""
     name = (name or os.environ.get("DLP_OCR_ENGINE", DEFAULT_ENGINE)).strip().lower()
     factory = ENGINES.get(name)
     if factory is None:
         raise OcrUnavailable("unknown_ocr_engine")
+    if name in EXPERIMENTAL_ENGINES:
+        if not (experimental_allowed() if allow_experimental is None else allow_experimental):
+            raise OcrUnavailable("ocr_engine_not_validated")
+        _LOG.warning("OCR engine %s is experimental (benchmark only, not validated for Arabic); "
+                     "strict mode refuses files OCR'd with it", name)
     if name == "tesseract" and "langs" not in kwargs:
         kwargs["langs"] = os.environ.get("DLP_OCR_LANGS", DEFAULT_LANGS)
     return factory(**kwargs)
 
 
-__all__ = ["DoctrEngine", "ENGINES", "PaddleOcrEngine", "RapidOcrEngine", "TesseractEngine", "create_engine"]
+__all__ = ["DoctrEngine", "ENGINES", "EXPERIMENTAL_ENGINES", "PRODUCTION_ENGINES", "PaddleOcrEngine",
+           "RapidOcrEngine", "TesseractEngine", "create_engine", "experimental_allowed", "page_timeout",
+           "parse_tsv", "run_private"]
