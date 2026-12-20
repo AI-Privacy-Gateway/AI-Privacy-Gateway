@@ -157,3 +157,36 @@ def test_invalid_window_or_method_raises(client):
         detect_anomalies(1, now, now)
     with pytest.raises(AnomalyUnavailable):
         detect_anomalies(1, now, now + timedelta(hours=1), method="bogus")
+
+
+def test_multi_hour_window_normalizes_hourly_rate(client):
+    now = datetime(2026, 12, 10, 14, 0, 0)
+    win_start = now - timedelta(hours=6)
+    rows = []
+    # Consistent rate: 4 events/hour for 10 baseline hours, and 4 events/hour for the 6h window
+    for h in range(7, 17):
+        for _ in range(4):
+            rows.append((1, None, "mask", {"PERSON": 1}, 1, 10, now - timedelta(hours=h)))
+    for h in range(1, 7):
+        for _ in range(4):
+            rows.append((1, None, "mask", {"PERSON": 1}, 1, 10, now - timedelta(hours=h) + timedelta(minutes=10)))
+    _seed_events(rows)
+    findings = detect_anomalies(1, win_start, now, method="zscore")
+    assert findings == []
+
+
+def test_repeated_scan_does_not_duplicate_scores(agent_client, A):
+    ep_a = _mk_endpoint(1, "host-dup")
+    now = datetime.utcnow()
+    rows = []
+    for h in range(1, 7):
+        for _ in range(2):
+            rows.append((1, ep_a, "mask", {"PERSON": 1}, 1, 10, now - timedelta(hours=h)))
+    for _ in range(12):
+        rows.append((1, ep_a, "mask", {"API_KEY": 2}, 2, 10, now - timedelta(minutes=5)))
+    _seed_events(rows)
+
+    r1 = agent_client.post("/api/insights/anomalies/scan", json={"hours": 1, "method": "zscore"}, headers=A)
+    r2 = agent_client.post("/api/insights/anomalies/scan", json={"hours": 1, "method": "zscore"}, headers=A)
+    assert r1.status_code == 200 and r2.status_code == 200
+    assert len(agent_client.get("/api/insights/anomalies", headers=A).json()) == 1

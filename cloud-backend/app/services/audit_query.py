@@ -34,6 +34,10 @@ _FORBIDDEN_KEYWORDS = re.compile(
     re.I,
 )
 _TABLE_REF_RE = re.compile(r"\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_.]*)", re.I)
+_FROM_CLAUSE_RE = re.compile(
+    r"\bFROM\s+(.+?)(?=\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET)\b|\)|$)",
+    re.I | re.S,
+)
 _LIMIT_RE = re.compile(r"\bLIMIT\s+(\d+)\b", re.I)
 
 
@@ -141,6 +145,9 @@ def validate_readonly_sql(raw_sql: str) -> str:
     tables = _TABLE_REF_RE.findall(sql)
     if not tables or any(t.lower() != "audit_events_v" for t in tables):
         raise AuditQueryInvalid("disallowed_table")
+    for clause in _FROM_CLAUSE_RE.findall(sql):
+        if "," in clause or re.search(r"\bJOIN\b", clause, re.I):
+            raise AuditQueryInvalid("disallowed_table")
 
     # Enforce row limit <= MAX_ROWS
     m = _LIMIT_RE.search(sql)

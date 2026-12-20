@@ -219,8 +219,9 @@ def detect_anomalies(
             base_vol_series = [base_hourly[h] for h in ordered_hours]
             base_fail_series = [base_fail_hourly[h] for h in ordered_hours]
 
-            cur_vol = float(len(cur_rows))
-            cur_fail = float(sum(1 for r in cur_rows if r.event_type == "fail_closed"))
+            window_hours = max(1.0, (window_end - window_start).total_seconds() / 3600.0)
+            cur_vol = float(len(cur_rows)) / window_hours
+            cur_fail = float(sum(1 for r in cur_rows if r.event_type == "fail_closed")) / window_hours
             cur_latencies = [float(r.latency_ms) for r in cur_rows if r.latency_ms is not None]
             cur_types: Counter[str] = Counter()
             cur_hours: Counter[int] = Counter()
@@ -249,14 +250,33 @@ def detect_anomalies(
                     _emit(_iqr_upper_fence(base_latencies, max(cur_latencies), min_abs=50.0), "latency_iqr_spike")
 
         if persist and findings:
+            existing_rows = (
+                session.query(AnomalyScore)
+                .filter(
+                    AnomalyScore.org_id == org_id,
+                    AnomalyScore.window_end > window_start,
+                    AnomalyScore.window_start < window_end,
+                )
+                .all()
+            )
+            by_reason = {row.reason_code: row for row in existing_rows}
             for item in findings:
-                session.add(AnomalyScore(
-                    org_id=org_id,
-                    window_start=item.window_start,
-                    window_end=item.window_end,
-                    score=item.score,
-                    reason_code=item.reason_code,
-                ))
+                cur = by_reason.get(item.reason_code)
+                if cur is not None:
+                    cur.window_start = item.window_start
+                    cur.window_end = item.window_end
+                    if item.score > cur.score:
+                        cur.score = item.score
+                else:
+                    row = AnomalyScore(
+                        org_id=org_id,
+                        window_start=item.window_start,
+                        window_end=item.window_end,
+                        score=item.score,
+                        reason_code=item.reason_code,
+                    )
+                    session.add(row)
+                    by_reason[item.reason_code] = row
             session.commit()
 
         return findings

@@ -121,3 +121,11 @@ def test_ask_endpoint_rejects_pii_and_bad_sql(agent_client, A, monkeypatch):
     assert agent_client.post("/api/insights/ask",
                              json={"question": "Show all organizations"},
                              headers=A).status_code == 400
+
+
+def test_comma_join_and_join_tables_are_rejected():
+    from app.services.audit_query import AuditQueryInvalid, validate_readonly_sql
+    with pytest.raises(AuditQueryInvalid):
+        validate_readonly_sql("SELECT * FROM audit_events_v, audit_events")
+    with pytest.raises(AuditQueryInvalid):
+        validate_readonly_sql("SELECT * FROM audit_events_v JOIN audit_events ON 1=1")
