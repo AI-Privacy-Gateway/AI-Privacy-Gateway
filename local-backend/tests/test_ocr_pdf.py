@@ -344,6 +344,7 @@ def test_page_changed_between_scan_and_write_fails_closed(tmp_path, ocr_on):
 
 
 # ------------------------------------------------------------------ real engine
+@pytest.mark.ocr_native
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract not installed")
 def test_real_tesseract_masks_a_rendered_scan(tmp_path, monkeypatch):
     pytest.importorskip("pytesseract")

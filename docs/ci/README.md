@@ -20,6 +20,7 @@ Third-party actions are pinned to full commit SHAs. `.github/dependabot.yml` sen
 |---|---|
 | [09-f3-ocr-integration-baseline.md](09-f3-ocr-integration-baseline.md) | F3 OCR integration ancestry, CI preservation, baseline checks, and gaps |
 | [10-f3-ocr-dependency-runtime-audit.md](10-f3-ocr-dependency-runtime-audit.md) | F3 OCR Python 3.12 environment, dependency inventory, native Tesseract verification, security audit, and test baseline |
+| [11-f3-ocr-fast-ci-integration.md](11-f3-ocr-fast-ci-integration.md) | F3 OCR Fast CI deterministic dependency install, native marker exclusion, fail-closed JUnit verification, fixtures, and local validation |
 
 ## What runs where
 
