@@ -23,6 +23,9 @@ Fail-closed rules:
   * a page whose share of unreadable words (or mean confidence) is past the threshold is
     rejected by the caller; on an accepted page every unreadable word is blacked out anyway,
     because the detectors could not have judged it
+  * confidence only scores words the engine returned. `ink_coverage` looks for text-like ink
+    that no word box explains (text OCR skipped entirely): a page where too much of it is
+    unexplained is rejected (`ocr_low_text_coverage`), the rest is blacked out
 """
 from __future__ import annotations
 
@@ -88,6 +91,8 @@ _MIN_WORD, _MAX_LOW_RATIO, _MIN_MEAN = 0.5, 0.15, 0.6
 
 @dataclass(frozen=True, slots=True)
 class ConfidencePolicy:
+    """Scores the words OCR RETURNED. It cannot see text the engine skipped entirely; that is
+    `ink_coverage`'s job, and the PDF handler requires both to pass."""
     min_word: float = _MIN_WORD             # below this a word is "unreadable"
     max_low_ratio: float = _MAX_LOW_RATIO   # reject the page when more words than this are unreadable
     min_mean: float = _MIN_MEAN             # ... or when the page's mean word confidence is below this
@@ -192,6 +197,150 @@ class OcrPage:
                                 tuple(self._pad(w.bbox, pad) for w in low))
 
 
+# ---------------------------------------------------------------------------- ink coverage
+#
+# ConfidencePolicy only scores words the engine returned. Text the engine skipped entirely (a
+# faint line, a stamp-like block, a chat bubble Tesseract's layout analysis dropped) has no
+# word, so it lowers no score and no detector ever sees it. The ink check closes that gap from
+# the other side: it finds dark, text-sized regions on the page and asks which of them are
+# explained by a recognised word box. Unexplained text-like ink is either blacked out (small
+# share) or blocks the page (`ocr_low_text_coverage`). Verification runs the same check on the
+# redacted output, where any unexplained text-like region is unverified and blocks the file.
+#
+# What it cannot see (documented in ADR 0002): text lighter than the ink threshold, text that
+# touches a large graphic (a table border, a photo) and is merged into it, and text taller than
+# a heading. Large non-text ink (photos, signatures, logos) is counted, not judged.
+
+_INK, _MIN_COVERAGE = 160, 0.85
+
+
+@dataclass(frozen=True, slots=True)
+class CoveragePolicy:
+    ink_threshold: int = _INK               # grey level below which a pixel is ink (fill 225 is not)
+    min_text_coverage: float = _MIN_COVERAGE  # share of text-like ink a word box must explain
+
+    @classmethod
+    def from_env(cls) -> "CoveragePolicy":
+        try:
+            ink = int(os.environ.get("DLP_OCR_INK_THRESHOLD", _INK))
+        except ValueError:
+            ink = _INK
+        try:
+            cov = float(os.environ.get("DLP_OCR_MIN_TEXT_COVERAGE", _MIN_COVERAGE))
+        except ValueError:
+            cov = _MIN_COVERAGE
+        return cls(min(254, max(1, ink)), min(1.0, max(0.0, cov)))
+
+
+@dataclass(frozen=True, slots=True)
+class CoverageReport:
+    ok: bool
+    reason: str | None                  # "ocr_low_text_coverage" when not ok
+    coverage: float                     # explained / all text-like ink (1.0 when there is none)
+    text_ink_px: int
+    unexplained: tuple[BBox, ...]       # padded text-like regions no word box covers
+    graphics: int                       # ink regions too large to be text (photos, logos, ...)
+
+    @property
+    def has_text_ink(self) -> bool:
+        return self.text_ink_px > 0
+
+
+def _components(cells) -> list[tuple[int, int, int, int, int]]:
+    """8-connected components of a boolean cell grid: (r0, c0, r1, c1, n_cells), inclusive.
+
+    Run-length labelling with union-find: work grows with the number of horizontal runs, not
+    cells, so a page-sized photo (one run per row) costs about as much as a line of text."""
+    import numpy as np
+    parent: list[int] = []
+
+    def find(a: int) -> int:
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    runs: list[tuple[int, int, int]] = []          # (row, c0, c1) inclusive, index = label
+    prev: list[int] = []
+    padded = np.zeros((cells.shape[0], cells.shape[1] + 2), dtype=np.int8)
+    padded[:, 1:-1] = cells
+    edges = np.diff(padded, axis=1)
+    for r in range(cells.shape[0]):
+        starts = np.flatnonzero(edges[r] == 1)
+        ends = np.flatnonzero(edges[r] == -1) - 1
+        cur: list[int] = []
+        j = 0
+        for a, b in zip(starts.tolist(), ends.tolist()):
+            label = len(runs)
+            runs.append((r, a, b))
+            parent.append(label)
+            while j < len(prev) and runs[prev[j]][2] < a - 1:
+                j += 1
+            k = j
+            while k < len(prev) and runs[prev[k]][1] <= b + 1:
+                ra, rb = find(label), find(prev[k])
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+                k += 1
+            cur.append(label)
+        prev = cur
+    boxes: dict[int, list[int]] = {}
+    for label, (r, a, b) in enumerate(runs):
+        root = find(label)
+        bx = boxes.get(root)
+        if bx is None:
+            boxes[root] = [r, a, r, b, b - a + 1]
+        else:
+            bx[0], bx[1], bx[2], bx[3], bx[4] = min(bx[0], r), min(bx[1], a), max(bx[2], r), max(bx[3], b), bx[4] + b - a + 1
+    return [tuple(v) for v in boxes.values()]
+
+
+def ink_coverage(image, word_boxes: Iterable[BBox], dpi: float, policy: CoveragePolicy | None = None,
+                 pad: float = DEFAULT_PAD) -> CoverageReport:
+    """Compare the page's text-like ink with the recognised word boxes.
+
+    `image` is an RGB/grey uint8 array, `word_boxes` raw word boxes in its pixels (padded here),
+    `dpi` the render resolution (text sizes are judged in points). Pure numpy."""
+    import numpy as np
+    policy = policy or CoveragePolicy.from_env()
+    arr = np.asarray(image)
+    gray = arr if arr.ndim == 2 else arr[..., :3].mean(axis=2)
+    ink = gray < policy.ink_threshold
+    h, w = ink.shape
+    covered = np.zeros_like(ink)
+    for x0, y0, x1, y1 in word_boxes:
+        p = (y1 - y0) * pad
+        covered[max(0, int(y0 - p)):min(h, int(y1 + p + 1)), max(0, int(x0 - p)):min(w, int(x1 + p + 1))] = True
+    explained = int(np.count_nonzero(ink & covered))
+    rest = ink & ~covered
+
+    pt = dpi / 72.0
+    cell = max(2, int(round(dpi / 50)))                  # ≈ 1.4 pt
+    gh, gw = h // cell, w // cell
+    if gh == 0 or gw == 0:
+        return CoverageReport(True, None, 1.0, explained, (), 0)
+    counts = rest[:gh * cell, :gw * cell].reshape(gh, cell, gw, cell).sum(axis=(1, 3))
+    cells = counts >= max(2, cell * cell // 10)          # isolated speckles are not ink
+    min_h, max_h, min_w = 4 * pt, 48 * pt, 2 * pt        # 4 pt footnote .. 48 pt heading
+    unexplained: list[BBox] = []
+    unexplained_px, graphics = 0, 0
+    for r0, c0, r1, c1, _ in _components(cells):
+        ch, cw = (r1 - r0 + 1) * cell, (c1 - c0 + 1) * cell
+        if ch > max_h:
+            graphics += 1
+            continue
+        if ch < min_h or cw < min_w:
+            continue                                     # punctuation, rules, dust
+        y0, x0, y1, x1 = r0 * cell, c0 * cell, (r1 + 1) * cell, (c1 + 1) * cell
+        unexplained_px += int(counts[r0:r1 + 1, c0:c1 + 1].sum())
+        p = ch * pad
+        unexplained.append((max(0.0, x0 - p), max(0.0, y0 - p), min(float(w), x1 + p), min(float(h), y1 + p)))
+    total = explained + unexplained_px
+    coverage = 1.0 if total == 0 else explained / total
+    ok = coverage >= policy.min_text_coverage
+    return CoverageReport(ok, None if ok else "ocr_low_text_coverage", coverage, total, tuple(unexplained), graphics)
+
+
 #: Flat light grey. Solid black boxes are read back by OCR as runs of "1"/"I" (their vertical
 #: edges), which made verification block clean pages; a light fill binarises to background for
 #: Tesseract and for the vision models that later read the page, and is still plainly visible.
@@ -209,5 +358,6 @@ def paint_boxes(image, boxes: Iterable[BBox], fill=REDACTION_FILL):
     return image
 
 
-__all__ = ["ConfidencePolicy", "ConfidenceReport", "DEFAULT_PAD", "OcrPage", "UnmappableEdit", "digit_guard_min",
-           "guarded_digit_runs_in_text", "numeric_runs", "paint_boxes"]
+__all__ = ["ConfidencePolicy", "ConfidenceReport", "CoveragePolicy", "CoverageReport", "DEFAULT_PAD", "OcrPage",
+           "UnmappableEdit", "digit_guard_min", "guarded_digit_runs_in_text", "ink_coverage", "numeric_runs",
+           "paint_boxes"]

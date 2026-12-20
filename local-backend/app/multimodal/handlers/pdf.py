@@ -16,15 +16,21 @@ half of it (scanner output often carries an invisible OCR text layer over the im
 page is rendered at OCR_DPI, OCR'd, and masked through the same SegmentMasker as text pages
 (segment key ("ocr", page)). On write the page is REPLACED by a new page holding only the
 redacted raster: no text layer, no original image object, no links, no thumbnail survives.
-Words the engine could not read confidently, and every long digit run (the digit guard, see
-ocr/redact.py), are blacked out too; a page with too many unreadable words, or with no
-readable text at all, is rejected. Flag off: the behaviour above is unchanged.
+Words the engine could not read confidently, every long digit run (the digit guard, see
+ocr/redact.py) and text-like ink no word explains are blacked out too; a page with too many
+unreadable words, too much unexplained ink (`ocr_low_text_coverage`), or ink but no readable
+text is rejected. A page with no ink at all is blank and passes. Each OCR call is bounded by
+DLP_OCR_PAGE_TIMEOUT_S and the whole file by DLP_OCR_DOC_TIMEOUT_S (`ocr_timeout`); an engine
+error is `ocr_failed`. Flag off: the behaviour above is unchanged.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import inspect
 import io
 import math
+import time
 import unicodedata
 from dataclasses import dataclass
 
@@ -33,7 +39,7 @@ import pymupdf
 from dlp_core.segments import Segment, SegmentMaskResult
 
 from .. import ocr as ocr_cfg
-from ..ocr import OcrUnavailable, ocr_enabled
+from ..ocr import OcrTimeout, OcrUnavailable, ocr_enabled
 from .base import Extraction
 
 _MIN_PAGE_TEXT_WITH_IMAGES = 20
@@ -75,6 +81,64 @@ def _render(page: "pymupdf.Page", dpi: int):
     pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csRGB, alpha=False, annots=True)
     arr = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, 3)
     return arr, hashlib.sha256(pix.samples).hexdigest()
+
+
+def _recognize(engine, arr):
+    """One OCR call under the page timeout and the document budget, whichever ends first.
+    Engines that take `timeout` are stopped by it (Tesseract's process is killed); in-process
+    engines that cannot be interrupted are checked afterwards. Either way an overrun raises
+    OcrTimeout and the file is blocked."""
+    from app.multimodal.ocr.engines import page_timeout
+    remaining = ocr_cfg.budget_remaining()
+    limit = page_timeout() if remaining is None else min(page_timeout(), remaining)
+    if limit <= 0:
+        raise OcrTimeout("ocr_timeout")
+    try:
+        params = inspect.signature(engine.recognize).parameters
+        takes_timeout = "timeout" in params or any(p.kind is p.VAR_KEYWORD for p in params.values())
+    except (TypeError, ValueError):
+        takes_timeout = False
+    t0 = time.monotonic()
+    words = engine.recognize(arr, timeout=limit) if takes_timeout else engine.recognize(arr)
+    if time.monotonic() - t0 > limit:
+        raise OcrTimeout("ocr_timeout")
+    return words
+
+
+#: At most this many unexplained regions per page get a targeted re-read; past it the page is
+#: judged on what the full-page pass read (redacted or blocked by the coverage rule).
+MAX_REGION_REREADS = 40
+
+
+def _reread_regions(engine, arr, dpi: int, known_boxes: list) -> list:
+    """Targeted second look at text-like ink that no word box explains.
+
+    Tesseract's full-page layout analysis sometimes drops a whole line (seen on mixed Arabic/
+    English scans after redaction changed the page). Re-reading just that region as a block of
+    text (`region_reader`, psm 6 for Tesseract) recovers it, so the words are detected and
+    verified instead of left unexplained. Words come back in page coordinates. Anything still
+    unexplained afterwards is handled by the caller (redacted, or blocks)."""
+    import dataclasses
+
+    from app.multimodal.ocr.redact import ink_coverage
+    regions = ink_coverage(arr, known_boxes, dpi).unexplained
+    if not regions or len(regions) > MAX_REGION_REREADS:
+        return []
+    reader = engine.region_reader() if hasattr(engine, "region_reader") else engine
+    h, w = arr.shape[:2]
+    found = []
+    for x0, y0, x1, y1 in regions:
+        m = 0.5 * (y1 - y0)
+        X0, Y0, X1, Y1 = max(0, int(x0 - m)), max(0, int(y0 - m)), min(w, int(x1 + m)), min(h, int(y1 + m))
+        for wd in _recognize(reader, _contiguous(arr[Y0:Y1, X0:X1])):
+            bx0, by0, bx1, by1 = wd.bbox
+            found.append(dataclasses.replace(wd, bbox=(bx0 + X0, by0 + Y0, bx1 + X0, by1 + Y0)))
+    return found
+
+
+def _contiguous(a):
+    import numpy as np
+    return np.ascontiguousarray(a)
 
 
 def _page_model(page: "pymupdf.Page"):
@@ -137,6 +201,7 @@ class PdfHandler:
         segs: list[Segment] = []
         scanned: list[int] = []
         raster: dict[int, RasterPage] = {}
+        verification: list[dict] = []
         uninspected = False
         try:
             if doc.needs_pass or doc.is_encrypted:
@@ -171,7 +236,7 @@ class PdfHandler:
                     if uri:
                         segs.append(Segment(("link", i, j), uri))
             if scanned:
-                total += self._ocr_pages(doc, scanned, segs, raster, blockers, verify=verify)
+                total += self._ocr_pages(doc, scanned, segs, raster, blockers, warnings, verification, verify=verify)
                 if not verify:
                     warnings += ["ocr_applied", "visual_pii_not_inspected"]
             if total == 0 and not raster:
@@ -182,43 +247,99 @@ class PdfHandler:
                 segs.append(Segment(("toc", j), title))
         finally:
             doc.close()
-        return Extraction(segs, sorted(set(blockers)), warnings, uninspected, state={"raster": raster})
+        return Extraction(segs, sorted(set(blockers)), list(dict.fromkeys(warnings)), uninspected,
+                          state={"raster": raster, "ocr_scanned_pages": list(scanned), "ocr_verification": verification})
 
     @staticmethod
-    def _ocr_pages(doc, pages: list[int], segs: list, raster: dict, blockers: list, *, verify: bool) -> int:
+    def _ocr_pages(doc, pages: list[int], segs: list, raster: dict, blockers: list, warnings: list,
+                   verification: list, *, verify: bool) -> int:
         """OCR the scanned pages. Returns the number of characters read. Any failure adds a
-        blocker: a scanned page is never passed through unread."""
-        from app.multimodal.ocr.redact import OcrPage
+        blocker: a scanned page is never passed through unread, and a timeout or engine error
+        stops the document (nothing partly processed is released).
+
+        Masking pass: a page is rejected when its words are unreadable (ConfidencePolicy), when
+        OCR skipped too much of its text-like ink (ink_coverage), or when it shows text but no
+        word was read. Verification pass: each page gets a status (see `verification`):
+        `read`, `blank` (no text-like ink at all: empty or fully redacted) or `unreadable`
+        (ink that looks like text but no view read a word); the pipeline blocks the latter."""
+        from app.multimodal.ocr.redact import OcrPage, ink_coverage
 
         if len(pages) > ocr_cfg.OCR_MAX_PAGES:
             blockers.append("ocr_too_many_pages")
             return 0
         try:
             engines = ocr_cfg.get_verify_engines() if verify else [ocr_cfg.get_engine()]
-        except OcrUnavailable:
+        except OcrUnavailable as exc:
             blockers += ["scanned_or_image_only_page", "ocr_unavailable"]
+            if str(exc) == "ocr_engine_not_validated":
+                blockers.append("ocr_engine_not_validated")
             return 0
+        if any(getattr(e, "experimental", False) for e in engines):
+            warnings.append("ocr_engine_experimental")
+        budget = ocr_cfg.ocr_budget() if ocr_cfg.budget_remaining() is None else contextlib.nullcontext()
         chars = 0
-        for i in pages:
-            page = doc[i]
-            dpi = _raster_dpi(page)
-            if dpi < ocr_cfg.OCR_MIN_DPI:
-                blockers.append("ocr_page_too_large")
-                continue
-            arr, digest = _render(page, dpi)
-            h, w = arr.shape[:2]
-            for view, engine in enumerate(engines):
-                key = ("ocr", i) if view == 0 else ("ocr", i, view)
-                op = OcrPage.from_words(key, engine.recognize(arr), w, h)
-                chars += len(op.text)
-                segs.append(op.segment())
-                if view == 0 and not verify:
-                    conf = op.confidence()
-                    if not conf.ok:
-                        blockers.append(conf.reason)
-                    raster[i] = RasterPage(dpi, op, conf.low_boxes + tuple(op.digit_guard_boxes()), digest)
-                elif view == 0:
-                    raster[i] = RasterPage(dpi, op, (), digest)
+        with budget:
+            for i in pages:
+                page = doc[i]
+                dpi = _raster_dpi(page)
+                if dpi < ocr_cfg.OCR_MIN_DPI:
+                    blockers.append("ocr_page_too_large")
+                    continue
+                arr, digest = _render(page, dpi)
+                h, w = arr.shape[:2]
+                seen_boxes: list = []
+                for view, engine in enumerate(engines):
+                    try:
+                        words = list(_recognize(engine, arr))
+                        if view == 0 and not verify:
+                            words += _reread_regions(engine, arr, dpi, [wd.bbox for wd in words])
+                    except OcrTimeout:
+                        blockers.append("ocr_timeout")
+                        return chars
+                    except OcrUnavailable:
+                        blockers += ["scanned_or_image_only_page", "ocr_unavailable"]
+                        return chars
+                    except Exception:  # noqa: BLE001 - never echo the message (may contain page text)
+                        blockers.append("ocr_failed")
+                        return chars
+                    key = ("ocr", i) if view == 0 else ("ocr", i, view)
+                    op = OcrPage.from_words(key, words, w, h)
+                    chars += len(op.text)
+                    segs.append(op.segment())
+                    seen_boxes += [wd.bbox for wd in op.ocr.words]
+                    if view == 0 and not verify:
+                        conf = op.confidence()
+                        cov = ink_coverage(arr, [wd.bbox for wd in op.ocr.words], dpi)
+                        if not op.ocr.words and not cov.has_text_ink and not cov.graphics:
+                            warnings.append("ocr_blank_page")         # nothing on it: nothing to hide
+                        elif not conf.ok:
+                            blockers.append(conf.reason)
+                        if op.ocr.words and not cov.ok:
+                            blockers.append(cov.reason)
+                        if op.ocr.words and cov.unexplained:
+                            warnings.append("ocr_unrecognized_regions_redacted")
+                        raster[i] = RasterPage(dpi, op, conf.low_boxes + cov.unexplained + tuple(op.digit_guard_boxes()), digest)
+                    elif view == 0:
+                        raster[i] = RasterPage(dpi, op, (), digest)
+                if verify:
+                    try:     # what no view read gets one targeted re-read before it counts as unverified
+                        extra = _reread_regions(engines[0], arr, dpi, seen_boxes)
+                    except OcrTimeout:
+                        blockers.append("ocr_timeout")
+                        return chars
+                    except Exception:  # noqa: BLE001
+                        blockers.append("ocr_failed")
+                        return chars
+                    if extra:
+                        op = OcrPage.from_words(("ocr", i, "regions"), extra, w, h)
+                        chars += len(op.text)
+                        segs.append(op.segment())
+                        seen_boxes += [wd.bbox for wd in op.ocr.words]
+                    cov = ink_coverage(arr, seen_boxes, dpi)
+                    status = "read" if seen_boxes else ("unreadable" if cov.has_text_ink else "blank")
+                    verification.append({"page": i, "status": status, "views": len(engines),
+                                         "unexplained_regions": len(cov.unexplained) if seen_boxes else 0,
+                                         "coverage": round(cov.coverage, 3)})
         return chars
 
     def write(self, src: str, extraction: Extraction, result: SegmentMaskResult, out: str) -> list[str]:

@@ -1,8 +1,9 @@
 """F3: OCR segment adapter, scanned-PDF masking and output verification.
 
 Most tests use a deterministic fake engine that "reads" a word only where the page is still dark
-under its box, so redaction and verification are exercised without an OCR runtime. One test at
-the end runs the real Tesseract engine and is skipped where it is not installed.
+under its box, so redaction and verification are exercised without an OCR runtime. The fail-
+closed regressions from the PR #4 review are in tests/test_ocr_failclosed.py. The real-engine
+tests at the end (English and Arabic) run Tesseract and are skipped where it is not installed.
 """
 from __future__ import annotations
 
@@ -51,6 +52,9 @@ class PixelEngine:
     def __init__(self, words=FORM, conf=0.95):
         self.words, self.conf, self.calls = words, conf, 0
 
+    def region_reader(self):
+        return NoRegionReader()          # boxes are page fractions: a crop cannot be read
+
     def recognize(self, image):
         self.calls += 1
         arr = np.asarray(image)
@@ -61,6 +65,14 @@ class PixelEngine:
             if arr[y0:y1, x0:x1].mean() < 128:
                 out.append(_word(text, box, w, h, self.conf))
         return out
+
+
+class NoRegionReader:
+    name = "pixel-region"
+    available = True
+
+    def recognize(self, image):
+        return []
 
 
 class BlindEngine(PixelEngine):
@@ -183,8 +195,8 @@ def test_unknown_or_missing_engine_is_unavailable(monkeypatch):
     with pytest.raises(OcrUnavailable):
         create_engine("nope")
     monkeypatch.setitem(__import__("sys").modules, "rapidocr_onnxruntime", None)
-    with pytest.raises(OcrUnavailable):
-        create_engine("rapidocr")
+    with pytest.raises(OcrUnavailable, match="rapidocr_not_installed"):
+        create_engine("rapidocr", allow_experimental=True)
 
 
 def test_ocr_text_offsets_still_match_after_cleaning():
@@ -347,7 +359,6 @@ def test_page_changed_between_scan_and_write_fails_closed(tmp_path, ocr_on):
 @pytest.mark.ocr_native
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract not installed")
 def test_real_tesseract_masks_a_rendered_scan(tmp_path, monkeypatch):
-    pytest.importorskip("pytesseract")
     from PIL import ImageFont
     monkeypatch.setattr(ocr, "OCR_ENABLED", True)
     monkeypatch.setattr(gw_engine, "IMAGE_POLICY", "default")
@@ -378,3 +389,102 @@ def test_real_tesseract_masks_a_rendered_scan(tmp_path, monkeypatch):
         ocr.set_engine(None)
     text = "\n".join(s.text for s in reread.segments)
     assert "4111" not in text and "9779" not in text and "statement" in text
+
+
+ARABIC_FORM = [                                  # synthetic PII only
+    "نموذج بيانات العميل",                       # customer data form
+    "البريد الإلكتروني: ahmed.hassan@example.com",  # email
+    "رقم البطاقة: 4111 1111 1111 1111",          # card (Luhn-valid test number)
+    "رقم الهاتف: +20 109 161 4374",              # phone after an Arabic label (Tier 1 gap: digit guard)
+    "الرقم القومي: 29001011234567",              # 14-digit national ID (Tier 1 gap: digit guard)
+    "يرجى مراجعة الطلب المرفق",                  # please review the attached request (must survive)
+]
+ARABIC_PII = ["ahmed.hassan@example.com", "4111", "4374", "29001011234567"]
+
+
+def _arabic_scan(path):
+    from PIL import ImageFont, features
+    if not features.check("raqm"):
+        pytest.skip("Pillow without libraqm cannot shape Arabic")
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", 46)
+    except OSError:
+        pytest.skip("DejaVuSans not available")
+    w, h = 2480, 1400                             # 300 dpi
+    img = Image.new("RGB", (w, h), "white")
+    d = ImageDraw.Draw(img)
+    for i, line in enumerate(ARABIC_FORM):        # right-aligned RTL lines, Latin runs kept in order
+        d.text((w - 150 - d.textlength(line, font=font, direction="rtl"), 120 + i * 110), line,
+               font=font, fill="black", direction="rtl")
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    doc = pymupdf.open()
+    page = doc.new_page(width=w * 72 / 300, height=h * 72 / 300)
+    page.insert_image(page.rect, stream=buf.getvalue())
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def _tesseract_has(*langs):
+    import subprocess
+    exe = shutil.which("tesseract")
+    if not exe:
+        return False
+    out = subprocess.run([exe, "--list-langs"], capture_output=True, text=True).stdout.split()
+    return all(lang in out for lang in langs)
+
+
+@pytest.mark.skipif(not _tesseract_has("eng", "ara"), reason="tesseract with eng+ara not installed")
+def test_real_tesseract_arabic_scan_end_to_end(tmp_path, monkeypatch):
+    """Arabic scanned PDF through the whole chain with the real engine:
+    OCR recognition -> PII detection -> pixel redaction -> output verification."""
+    from app.pipeline.engine import detect_file
+    monkeypatch.setattr(ocr, "OCR_ENABLED", True)
+    monkeypatch.setattr(gw_engine, "IMAGE_POLICY", "default")
+    ocr.set_engine(None)
+    src = _arabic_scan(tmp_path / "arabic_scan.pdf")
+    out = tmp_path / "o.pdf"
+    try:
+        # 1. Recognition: the Arabic labels and every synthetic value are read.
+        extraction = PdfHandler().extract(str(src))
+        assert extraction.blockers == [], extraction.blockers
+        page = extraction.state["raster"][0].ocr
+        for needle in ARABIC_PII + ["مراجعة", "البطاقة"]:
+            assert needle in page.text, needle
+        # 2. Detection: detectors find the email and card; the digit guard covers the Tier 1 gaps.
+        labels = {m.label for m in detect_file(page.text).merged}
+        assert {"EMAIL", "CREDIT_CARD"} <= labels
+        assert guarded_digit_runs_in_text(page.text) >= 3          # card, phone, national ID
+
+        res = MultimodalPipeline().process(str(src), str(out), "c1")
+        assert res["success"], res
+        assert res["replacements_made"] >= 2
+
+        # 3. Pixel redaction: every PII word box is filled, the non-PII Arabic line is untouched.
+        with pymupdf.open(out) as doc:
+            assert doc[0].get_text().strip() == ""
+            pix = doc[0].get_pixmap(dpi=extraction.state["raster"][0].dpi, colorspace=pymupdf.csRGB)
+            arr = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, 3)
+        pii_words = [w for w in page.ocr.words if "@" in w.text or sum(c.isdigit() for c in w.text) >= 3]
+        assert len(pii_words) >= 8
+        for w in pii_words:
+            x0, y0, x1, y1 = (int(v) for v in w.bbox)
+            region = arr[y0:y1, x0:x1]
+            assert region.min() > 160 and abs(region.mean() - REDACTION_FILL[0]) < 15, w.bbox
+        keep = [w for w in page.ocr.words if w.text == "مراجعة"][0]
+        x0, y0, x1, y1 = (int(v) for v in keep.bbox)
+        assert arr[y0:y1, x0:x1].min() < 80                         # still ink: not redacted
+
+        # 4. Verification: the output re-reads clean on every view and every page is accounted for.
+        reread = PdfHandler().extract_for_verify(str(out))
+        assert reread.blockers == []
+        assert [p["status"] for p in reread.state["ocr_verification"]] == ["read"]
+        assert reread.state["ocr_verification"][0]["unexplained_regions"] == 0
+        text = "\n".join(s.text for s in reread.segments)
+        assert not any(v in text for v in ARABIC_PII) and "مراجعة" in text
+        # ... and the same verifier does catch the PII on the unredacted scan (negative control).
+        leaks, _, _ = MultimodalPipeline()._verify(PdfHandler(), str(src), "pdf")
+        assert {"CREDIT_CARD", "OCR_RESIDUAL", "OCR_DIGIT_RUN"} <= {leak["type"] for leak in leaks}
+    finally:
+        ocr.set_engine(None)
