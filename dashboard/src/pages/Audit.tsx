@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type AuditEvent } from "../api/client";
+import { AnomaliesPanel } from "../components/AnomaliesPanel";
 import { AskAuditPanel } from "../components/AskAuditPanel";
 import { formatTime, formatRelative } from "../lib/utils";
 
@@ -118,6 +119,7 @@ export function Audit() {
       )}
 
       <AskAuditPanel />
+      <AnomaliesPanel />
 
       {/* Event table */}
       <div className="card overflow-hidden">

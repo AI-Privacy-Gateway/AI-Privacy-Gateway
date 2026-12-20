@@ -243,6 +243,16 @@ export interface WeeklySummary {
   created_at: string;
 }
 
+export interface AnomalyItem {
+  id: number;
+  org_id: number;
+  window_start: string;
+  window_end: string;
+  score: number;
+  reason_code: string;
+  created_at: string;
+}
+
 // ===== Endpoints =====
 
 export const api = {
@@ -344,5 +354,12 @@ export const api = {
     request<WeeklySummary>("/api/insights/summarize", {
       method: "POST",
       body: JSON.stringify({ week_start }),
+    }),
+  listAnomalies: (limit = 25) =>
+    request<AnomalyItem[]>(`/api/insights/anomalies?limit=${limit}`),
+  scanAnomalies: (hours = 1, method = "ensemble") =>
+    request<AnomalyItem[]>("/api/insights/anomalies/scan", {
+      method: "POST",
+      body: JSON.stringify({ hours, method }),
     }),
 };
