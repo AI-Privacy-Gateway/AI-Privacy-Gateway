@@ -34,10 +34,11 @@ _SQL_SYSTEM_PROMPT = (
     "  id (INT), org_id (INT), endpoint_id (INT), event_type (TEXT: mask|detect|file|fail_closed|demask),\n"
     "  entity_types (JSON text, e.g. '{\"PERSON\": 2}'), entity_count (INT), latency_ms (INT), timestamp (DATETIME).\n"
     "Rules:\n"
-    "1. Return ONLY a JSON object: {\"sql\": \"SELECT ... FROM audit_events_v ... LIMIT 50\"}.\n"
-    "2. Use ONLY SELECT over `audit_events_v`. Never use UNION, comments, subqueries on other tables, or writes.\n"
-    "3. Prefer aggregate queries (COUNT, SUM, AVG, MAX, GROUP BY) over raw rows.\n"
-    "4. Always include LIMIT <= 100."
+    "1. If the input is a greeting or not a question about audit logs, return {\"reply\": \"Ask a question about your audit logs, such as event counts, entity types, or latency.\"}.\n"
+    "2. Otherwise return ONLY a JSON object: {\"sql\": \"SELECT ... FROM audit_events_v ... LIMIT 50\"}.\n"
+    "3. Use ONLY SELECT over `audit_events_v`. Never use UNION, comments, subqueries on other tables, or writes.\n"
+    "4. Prefer aggregate queries (COUNT, SUM, AVG, MAX, GROUP BY) over raw rows.\n"
+    "5. Always include LIMIT <= 100."
 )
 
 _ANSWER_SYSTEM_PROMPT = (
@@ -61,14 +62,17 @@ class AskAuditResult:
     model: str
 
 
-def _extract_sql(raw: Optional[str]) -> str:
+def _extract_sql_or_reply(raw: Optional[str]) -> tuple[Optional[str], Optional[str]]:
     txt = (raw or "").strip()
     if txt.startswith("```"):
         txt = txt.strip("`").lstrip("json").strip()
     try:
         obj = json.loads(txt)
-        if isinstance(obj, dict) and isinstance(obj.get("sql"), str):
-            return obj["sql"]
+        if isinstance(obj, dict):
+            if isinstance(obj.get("sql"), str) and obj["sql"].strip():
+                return obj["sql"], None
+            if isinstance(obj.get("reply"), str) and obj["reply"].strip():
+                return None, obj["reply"].strip()
     except ValueError:
         pass
     raise AuditQueryInvalid("invalid_sql_json")
@@ -104,8 +108,16 @@ class AuditInsightsAgent:
         except LLMUnavailable as exc:
             raise AgentUnavailable(exc.code) from None
 
-        raw_sql = _extract_sql(sql_res.content)
-        safe_sql, rows = execute_readonly_audit_sql(org_id, raw_sql, db=db)
+        raw_sql, direct_reply = _extract_sql_or_reply(sql_res.content)
+        if direct_reply is not None:
+            return AskAuditResult(
+                answer=direct_reply,
+                sql="",
+                rows=[],
+                provider=sql_res.provider,
+                model=sql_res.model,
+            )
+        safe_sql, rows = execute_readonly_audit_sql(org_id, raw_sql or "", db=db)
 
         try:
             ans_res = self._router.chat([
