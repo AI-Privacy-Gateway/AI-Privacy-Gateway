@@ -9,3 +9,6 @@
 # never written to a temp file (ADR 0002, "Temporary files").
 Pillow>=10.1
 numpy>=1.26
+# Visual PII (faces, signatures, QR codes, barcodes) and image I/O for PNG/JPEG/WebP.
+# Plus the pinned face model: python scripts/fetch_model.py --name face-yunet
+opencv-python-headless>=4.10

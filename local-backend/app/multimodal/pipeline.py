@@ -107,9 +107,8 @@ class MultimodalPipeline:
                         "leaks": [], "blockers": [], "warnings": ["image_not_inspected"], "degraded": False,
                         "uncovered_labels": [], "error": None}
             return self._fail(ftype, "image_files_need_ocr_not_supported", blockers=["image_file"])
-        # With OCR enabled the image falls through to the registered handler. The F3 scaffold
-        # handler raises OcrUnavailable; the generic parse-error mapping below turns that into a
-        # fail-closed result instead of copying the image.
+        # With OCR enabled the image falls through to the registered handler (F3). Anything that
+        # stops it from being inspected is a blocker or a parse error: never a copy.
 
         # The type comes from the content, but the libraries insist on the right extension: if the
         # name lies (an xlsx called report.docx), work on a correctly named copy.
@@ -252,6 +251,14 @@ class MultimodalPipeline:
         if partial:
             leaks.append({"type": "OCR_UNVERIFIED_REGION", "count": partial,
                           "reason": "text-like region on a redacted page was not read by any verification view"})
+        # F3 visual PII: the verification pass ran the same detectors on the redacted output.
+        for field, kind, reason in (("faces", "FACE", "face still detectable in the redacted output"),
+                                    ("signatures", "SIGNATURE", "signature still detectable in the redacted output"),
+                                    ("unreadable_codes", "UNREADABLE_CODE",
+                                     "a QR code or barcode that could not be decoded survived")):
+            found = sum(int(p.get(field, 0)) for p in report)
+            if found:
+                leaks.append({"type": kind, "count": found, "reason": reason})
 
         ocr_text = "\n".join(s.text for s in ocr_segs if s.text.strip())
         if not ocr_text:
