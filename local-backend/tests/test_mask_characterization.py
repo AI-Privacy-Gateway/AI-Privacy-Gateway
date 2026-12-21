@@ -37,7 +37,7 @@ RESPONSE_FIELDS = {
     "strict",
 }
 
-pytestmark = [pytest.mark.integration, pytest.mark.regression]
+pytestmark = pytest.mark.regression
 
 
 @pytest.fixture

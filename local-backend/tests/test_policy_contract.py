@@ -13,8 +13,6 @@ import pytest
 
 from dlp_core.policy import ROUTING_TABLE, _IP_LABELS, ALIASES
 
-pytestmark = pytest.mark.contract
-
 
 def _load_cloud_catalog():
     defaults_path = Path(__file__).resolve().parents[2] / "cloud-backend" / "app" / "defaults.py"
@@ -26,6 +24,7 @@ def _load_cloud_catalog():
     return getattr(module, "CANONICAL_DEFAULT_POLICIES")
 
 
+@pytest.mark.contract
 def test_contract_canonical_entity_set_matches():
     cloud_catalog = _load_cloud_catalog()
     core_canonical = set(ROUTING_TABLE.keys())
@@ -42,6 +41,7 @@ def test_contract_canonical_entity_set_matches():
     )
 
 
+@pytest.mark.contract
 def test_contract_default_actions_match():
     cloud_catalog = _load_cloud_catalog()
 
@@ -57,6 +57,7 @@ def test_contract_default_actions_match():
     )
 
 
+@pytest.mark.contract
 def test_contract_no_aliases_or_ip_labels_in_cloud_catalog():
     cloud_catalog = _load_cloud_catalog()
 

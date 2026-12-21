@@ -3,10 +3,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-import pytest
-
-pytestmark = [pytest.mark.integration, pytest.mark.contract]
-
 
 def _post(client, hdr, **kw):
     body = {"event_type": "mask", "entity_types": {"EMAIL": 1}, "entity_count": 1, "latency_ms": 10}

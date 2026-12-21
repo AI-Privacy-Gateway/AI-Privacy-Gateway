@@ -1,6 +1,6 @@
 import pytest
 
-pytestmark = [pytest.mark.security, pytest.mark.contract]
+pytestmark = pytest.mark.security
 
 from conftest import KEY_A, sha256
 

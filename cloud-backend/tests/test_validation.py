@@ -1,7 +1,5 @@
 import pytest
 
-pytestmark = pytest.mark.contract
-
 from app.defaults import CANONICAL_DEFAULT_POLICIES
 
 
