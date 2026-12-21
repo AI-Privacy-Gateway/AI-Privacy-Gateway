@@ -153,6 +153,7 @@ Open the failing workflow run, expand the failed job, then inspect the first fai
 - A failed upstream job causes its aggregate gate to fail. Fix the underlying step and wait for a fresh successful run.
 - A skipped, cancelled, missing, malformed, or unexpected result also fails the aggregate gate by design. Do not treat “no tests collected” or a cancelled job as a pass.
 - `required-checks` aggregates the seven Fast jobs. `integration-required` aggregates the four Integration jobs. Upstream green jobs do not replace the aggregate status.
+- Both aggregate gates run the same tested script, `.github/scripts/integration_gate.py`, and pass their upstream job IDs with `--expected`. Keep each `--expected` list in sync with that job's `needs` list.
 - Report-only means valid findings are summarized without failing the job; it does not mean remediation is approved. Scanner installation, network/advisory or database access, timeout, invalid output, missing image, or result mismatch is an incomplete scan and blocks.
 - Ruff correctness lint, pytest, npm test/lint/typecheck/build, JUnit execution verification, migration/schema checks, readiness checks, the aggregate gates, and unapproved Gitleaks detections are blocking.
 - Ruff format, configured mypy findings, valid pip-audit/npm-audit findings, valid Bandit findings, Hadolint findings, and valid Trivy vulnerability findings are currently report-only. [05d](05d-security-triage-and-enforcement-policy.md) records the dated plan to begin blocking new Critical/High findings with available fixes.
