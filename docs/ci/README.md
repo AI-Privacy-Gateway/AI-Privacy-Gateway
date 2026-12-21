@@ -1,8 +1,8 @@
 # CI Documentation Index
 
-This directory records the implementation and audit history for Fast CI, Integration CI, security reporting, container validation, and the future external-testing interface. Reports 01 through 08 are preserved as implementation records; later findings and corrections are additive.
+This directory records the implementation history and operational guidance for Fast CI, Integration CI, security reporting, container validation, and the future external-testing interface. Reports 01 through 08 are preserved as historical implementation snapshots; operational instructions are maintained in the developer guide, runbook, and README so there is a single current source of truth.
 
-## Implementation sequence
+## Implementation history
 
 | Report | Scope |
 |---|---|
@@ -20,34 +20,20 @@ This directory records the implementation and audit history for Fast CI, Integra
 | [07b-container-security-scanning.md](07b-container-security-scanning.md) | Hadolint and Trivy report-only baselines |
 | [08-external-testing-integration-contract.md](08-external-testing-integration-contract.md) | Future external-test contract; no external repository is activated |
 
-## Final audit deliverables
+## Operational documents
 
 | Document | Purpose |
 |---|---|
-| [05d-security-triage-and-enforcement-policy.md](05d-security-triage-and-enforcement-policy.md) | Consolidated findings, record/package/component distinctions, owner status, and proposed future enforcement |
-| [F01-final-implementation-audit.md](F01-final-implementation-audit.md) | Final local implementation audit, verified corrections, validation evidence, defects, and F02 readiness |
-| [F02-01-gitleaks-hosted-failure.md](F02-01-gitleaks-hosted-failure.md) | PR #3 hosted Gitleaks failure investigation and checksum false-positive remediation |
-| [F02-02-gitleaks-testing-branch-investigation.md](F02-02-gitleaks-testing-branch-investigation.md) | PR #6 hosted Gitleaks failure on testing and sanitized remediation evidence |
-| [F02-03-trivy-cli-compatibility.md](F02-03-trivy-cli-compatibility.md) | Trivy 0.77.0 CLI compatibility investigation and correction |
-| [F02-hosted-validation-results.md](F02-hosted-validation-results.md) | Final PR #6 hosted run, job, step, performance, and F02 acceptance evidence |
-| [F02-04-website-build-investigation.md](F02-04-website-build-investigation.md) | Fast CI website build failures, local reproduction, and unresolved hosted cause |
-| [hosted-validation-and-branch-protection.md](hosted-validation-and-branch-protection.md) | Hosted-run observation checklist and recommended required status checks |
-| [F03-branch-protection-plan.md](F03-branch-protection-plan.md) | Read-only governance audit, proposed branch matrix, activation runbook, and verification plan |
-
-## Engineering handover
-
-| Document | Purpose |
-|---|---|
-| [F04-final-engineering-handover.md](F04-final-engineering-handover.md) | Consolidated architecture, implementation status, security and hosted evidence, limitations, acceptance matrix, and F04A/F04B boundary |
-| [developer-ci-guide.md](developer-ci-guide.md) | Branch, pull request, workflow selection, local reproduction, gate interpretation, and escalation guidance |
-| [ci-troubleshooting-runbook.md](ci-troubleshooting-runbook.md) | Evidence-led troubleshooting for scanner, build, database, API, report, and workflow failures |
+| [README CI/CD section](../../README.md#cicd) | Workflow architecture, tools, enforcement policy, hosted validation, and current boundaries |
+| [05d-security-triage-and-enforcement-policy.md](05d-security-triage-and-enforcement-policy.md) | Consolidated findings, record/package/component distinctions, owner status, and dated enforcement plan |
+| [developer-ci-guide.md](developer-ci-guide.md) | Branch/PR flow, workflow selection, local reproduction, integration infrastructure, security exceptions, hosted status, and branch-protection proposal |
+| [ci-troubleshooting-runbook.md](ci-troubleshooting-runbook.md) | Evidence-led troubleshooting, known incidents, hosted validation checklist, and branch-protection activation/rollback |
 
 ## Current boundaries
 
-- Fast CI and Integration CI are the only workflows in this implementation scope. `testing-gate.yml` remains unchanged.
-- Fast CI and Integration CI implementation are complete within the approved scope. The engineering handover is consolidated in [F04-final-engineering-handover.md](F04-final-engineering-handover.md); this does not mean branch protection, external testing, remediation, Deep Testing, release automation, or deployment is active or complete.
-- Vulnerability findings are report-only; scanner execution and result-classification failures remain blocking. Final PR #6 workflow statuses are recorded in [F02-hosted-validation-results.md](F02-hosted-validation-results.md); raw hosted logs were inaccessible, so exact test counts, scan summaries, cache hits, and printed runtime values are not asserted.
-- The latest website investigation is [F02-04-website-build-investigation.md](F02-04-website-build-investigation.md): Fast CI #15/#17 failed at the website production-build step, #16/#18 succeeded, and the hosted cause remains unresolved.
+- Fast CI and Integration CI are implemented within the approved scope. This does not mean branch protection, external testing, remediation, Deep Testing, release automation, or deployment is active or complete.
+- Valid vulnerability and static-analysis findings remain report-only until the dated enforcement phases in [05d](05d-security-triage-and-enforcement-policy.md); scanner execution and result-classification failures remain blocking. Report-only is not an approval or remediation.
+- Hosted workflow-status validation passed for Fast CI #16, Integration CI #4, and Testing gate #4 at source `e6d7a2f`; later Fast CI #18 passed the website job and `required-checks` on `1f4d359`. Raw hosted logs were inaccessible, so exact test counts, scan summaries, cache hits, and printed runtime values are not asserted. Website failures in Fast CI #15/#17 remain unresolved; see the [runbook](ci-troubleshooting-runbook.md#known-resolved-and-unresolved-incidents).
+- Branch protection is planning-only: remote rulesets and check-run App identity were not verified. Proposed checks and safe activation/rollback steps are in the [developer guide](developer-ci-guide.md#branch-protection-proposal) and [runbook](ci-troubleshooting-runbook.md#branch-protection-activation-and-rollback).
 - No dependency upgrade, new scanner, external test execution, Deep Testing activation, deployment, release automation, or remote branch-protection change is authorized by these reports.
-- Local validations are not GitHub-hosted execution. Use the hosted runbook to establish runner behavior and branch-protection state.
-- F03 is planning-only. Remote protection/rulesets and check-run App identity were not verified because unauthenticated GitHub API access was rate-limited; no protection state is claimed active or absent. See [F03-branch-protection-plan.md](F03-branch-protection-plan.md) for owner decisions and activation gates.
+- Local validations are not GitHub-hosted execution. Use the hosted validation checklist in the runbook to establish runner behavior and branch-protection state.
