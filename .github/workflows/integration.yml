@@ -479,9 +479,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Test integration gate failure classification
-        run: python .github/scripts/test_integration_gate.py
+      - name: Test aggregate gate failure classification
+        run: python3 .github/scripts/test_integration_gate.py
       - name: Fail unless every mandatory integration job succeeded
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: python .github/scripts/integration_gate.py
+        run: >-
+          python3 .github/scripts/integration_gate.py
+          --gate-name integration-required
+          --expected local-integration cloud-integration
+          local-container cloud-container

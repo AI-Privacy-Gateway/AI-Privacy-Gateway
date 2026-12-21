@@ -3,17 +3,36 @@
 from __future__ import annotations
 
 import json
+import os
+from unittest.mock import patch
 
-from integration_gate import EXPECTED, validate_needs
+from integration_gate import main, validate_needs
+
+FAST_EXPECTED = (
+    "code-quality",
+    "secret-scanning",
+    "local-backend",
+    "cloud-backend",
+    "extension",
+    "dashboard",
+    "website",
+)
+
+INTEGRATION_EXPECTED = (
+    "local-integration",
+    "cloud-integration",
+    "local-container",
+    "cloud-container",
+)
 
 
-def success_needs() -> str:
-    return json.dumps({name: {"result": "success"} for name in EXPECTED})
+def success_needs(expected: tuple[str, ...]) -> str:
+    return json.dumps({name: {"result": "success"} for name in expected})
 
 
-def expect_fail(raw: str, label: str) -> None:
+def expect_fail(raw: str, label: str, expected: tuple[str, ...]) -> None:
     try:
-        failures = validate_needs(raw)
+        failures = validate_needs(raw, expected, "test-gate")
     except ValueError:
         print(f"{label}: rejected")
         return
@@ -22,15 +41,44 @@ def expect_fail(raw: str, label: str) -> None:
     print(f"{label}: rejected ({', '.join(failures)})")
 
 
-if __name__ == "__main__":
-    success_failures = validate_needs(success_needs())
-    if success_failures:
-        raise SystemExit(f"success fixture failed: {success_failures}")
-    print("success fixture: accepted")
+def check_success(expected: tuple[str, ...], label: str) -> None:
+    failures = validate_needs(success_needs(expected), expected, "test-gate")
+    if failures:
+        raise SystemExit(f"{label} success fixture failed: {failures}")
+    print(f"{label} success fixture: accepted")
 
-    expect_fail('{"local-integration":', "malformed JSON")
-    expect_fail("[]", "non-object needs")
-    expect_fail(json.dumps({name: {"result": "success"} for name in EXPECTED[:-1]}), "missing job")
-    expect_fail(json.dumps({name: {"result": "success"} for name in EXPECTED[:-1]} | {"cloud-container": {"result": "skipped"}}), "skipped job")
-    expect_fail(json.dumps({name: {"result": "success"} for name in EXPECTED[:-1]} | {"cloud-container": {"result": "cancelled"}}), "cancelled job")
-    expect_fail(json.dumps({name: {"result": "success"} for name in EXPECTED[:-1]} | {"cloud-container": {"result": "failure"}}), "failed job")
+
+def check_cli(expected: tuple[str, ...], label: str) -> None:
+    with patch.dict(os.environ, {"NEEDS_JSON": success_needs(expected)}):
+        code = main(["--gate-name", label, "--expected", *expected])
+    if code != 0:
+        raise SystemExit(f"{label} CLI success fixture failed: {code}")
+
+    with patch.dict(os.environ, {"NEEDS_JSON": success_needs(expected[:-1])}):
+        code = main(["--gate-name", label, "--expected", *expected])
+    if code == 0:
+        raise SystemExit(f"{label} CLI failure fixture unexpectedly passed")
+    print(f"{label} CLI fixtures: accepted")
+
+
+if __name__ == "__main__":
+    for expected, label in (
+        (FAST_EXPECTED, "fast-gate"),
+        (INTEGRATION_EXPECTED, "integration-gate"),
+    ):
+        check_success(expected, label)
+        expect_fail('{"code-quality":', "malformed JSON", expected)
+        expect_fail("[]", "non-object needs", expected)
+        expect_fail(
+            json.dumps({name: {"result": "success"} for name in expected[:-1]}),
+            "missing job",
+            expected,
+        )
+        for result in ("failure", "cancelled", "skipped", "neutral"):
+            needs = {name: {"result": "success"} for name in expected[:-1]}
+            needs[expected[-1]] = {"result": result}
+            expect_fail(json.dumps(needs), f"{result} job", expected)
+        needs = {name: {"result": "success"} for name in expected[:-1]}
+        needs[expected[-1]] = "success"
+        expect_fail(json.dumps(needs), "non-object job", expected)
+        check_cli(expected, label)
