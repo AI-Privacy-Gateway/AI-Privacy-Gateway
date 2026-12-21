@@ -274,12 +274,15 @@ jobs:
         run: |
           set -euo pipefail
           docker image inspect doppel-local-ci:${{ github.sha }} --format 'repo={{index .RepoTags 0}} size={{.Size}} id={{.Id}}'
+      - name: Compute Trivy cache date
+        id: trivy_cache_date
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - name: Restore Trivy vulnerability database cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/trivy
-          key: trivy-db-v0.77.0-${{ github.run_id }}
-          restore-keys: trivy-db-v0.77.0-
+          key: trivy-db-v${{ env.TRIVY_VERSION }}-${{ steps.trivy_cache_date.outputs.date }}
+          restore-keys: trivy-db-v${{ env.TRIVY_VERSION }}-
       - name: Install checksum-verified Trivy and scan local image
         run: |
           set -euo pipefail
@@ -359,12 +362,15 @@ jobs:
         run: |
           set -euo pipefail
           docker image inspect doppel-cloud-ci:${{ github.sha }} --format 'repo={{index .RepoTags 0}} size={{.Size}} id={{.Id}}'
+      - name: Compute Trivy cache date
+        id: trivy_cache_date
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - name: Restore Trivy vulnerability database cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/trivy
-          key: trivy-db-v0.77.0-${{ github.run_id }}
-          restore-keys: trivy-db-v0.77.0-
+          key: trivy-db-v${{ env.TRIVY_VERSION }}-${{ steps.trivy_cache_date.outputs.date }}
+          restore-keys: trivy-db-v${{ env.TRIVY_VERSION }}-
       - name: Install checksum-verified Trivy and scan cloud image
         run: |
           set -euo pipefail
