@@ -187,7 +187,7 @@ jobs:
       - name: Validate GitHub Actions workflows
         run: actionlint .github/workflows/*.yml
       - name: Run blocking Ruff checks
-        run: python -m ruff check local-backend cloud-backend packages/dlp_core scripts
+        run: python -m ruff check local-backend cloud-backend packages/dlp_core scripts .github/scripts
       - name: Test quality-report failure classification
         run: python .github/scripts/test_quality_report.py
       - name: Test dependency-report failure classification

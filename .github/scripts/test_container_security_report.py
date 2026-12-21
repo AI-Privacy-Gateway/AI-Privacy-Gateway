@@ -3,7 +3,6 @@ import os
 import subprocess
 import unittest
 import tempfile
-from pathlib import Path
 from unittest.mock import patch
 
 import container_security_report as report
