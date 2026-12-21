@@ -3,6 +3,7 @@
 - **Date:** 2026-12-13
 - **Scope:** separate Fast CI and Integration CI GitHub Actions workflows while preserving the verified Task 03A test contract.
 - **Implementation state:** workflows and runtime validation completed locally; no GitHub-hosted workflow run was observed.
+- **Marker-scope follow-up:** see [03a-test-classification.md](03a-test-classification.md) for the revised per-test `contract` scope and PostgreSQL-only `integration` marker; execution counts below were captured before that follow-up.
 
 ## Architecture
 

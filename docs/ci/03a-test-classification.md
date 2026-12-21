@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-13
 - **Scope:** test inventory, pytest classification, Fast CI and Integration CI execution contracts.
-- **Change boundary:** three pytest configurations and justified module-level pytest markers.
+- **Change boundary:** three pytest configurations and justified marker placement: `integration` only on infrastructure tests, `contract` per test, and descriptive module markers unchanged.
 - **Not changed:** `.github/workflows/ci.yml`, `.github/workflows/testing-gate.yml`, application logic, dependencies, test assertions, feature flags, or Deep Testing configuration.
 
 ## Summary
@@ -13,8 +13,10 @@ Task 03A establishes an executable, node-ID-verifiable split while keeping every
 - Existing unclassified tests remain eligible for Fast CI.
 - `security`, `contract`, `regression`, and `integration` do not remove tests from Fast CI.
 - Only `postgres` excludes a test from the Fast CI marker expression.
-- Fast CI deliberately includes integration and contract tests that use mocked, local, or SQLite components.
-- Integration CI selects real-infrastructure and contract tests, including the existing PostgreSQL test.
+- `integration` is reserved for tests that require real infrastructure; in this repository that is only `cloud-backend/tests/test_postgres.py`.
+- `contract` is applied per test to explicit API/data/cross-component contract tests, not module-wide.
+- Fast CI retains all non-PostgreSQL tests, including descriptive security, regression, and contract markers.
+- Integration CI selects real-infrastructure tests plus per-test contract tests.
 - Local Fast CI continues to collect `packages/dlp_core` through `local-backend/pytest.ini`; it is not collected a second time by that job.
 - No test assertion or application behavior was changed.
 
@@ -161,27 +163,28 @@ The following module-level marks are execution-descriptive and minimal:
 
 | Area | Marker | Rationale |
 | --- | --- | --- |
-| Local `test_security.py` | `security` | Deterministic token, origin, CORS, permission and browser isolation tests. |
-| Local `test_no_pii_in_logs.py` | `security` | Synthetic PII must never appear in production-formatted logs. |
-| Local `test_policy_contract.py` | `contract` | Cross-component cloud/local policy catalog contract. |
-| Local `test_policy_api.py` | `integration`, `contract` | Real FastAPI route and policy-engine interaction. |
-| Local `test_api.py` | `integration` | Real app pipeline behind `/detect`, `/mask`, and `/demask`. |
-| Local `test_mask_characterization.py` | `integration`, `regression` | Locks observable route shape and previously characterized behavior. |
-| Cloud `test_auth.py` | `security`, `contract` | Authentication protection and route contract. |
-| Cloud `test_credentials.py` | `security` | Credential role and privilege separation. |
-| Cloud `test_isolation.py` | `security` | Tenant data isolation. |
-| Cloud `test_endpoints.py` | `integration`, `contract` | Fleet API behavior through FastAPI and SQLite. |
-| Cloud `test_validation.py` | `contract` | API input and data contract validation. |
-| Cloud `test_production.py` | `integration`, `contract` | Alembic, SQLAlchemy, audit and time-series contract. |
-| Cloud `test_dlp_core_import.py` | `contract` | Lightweight cloud/package integration contract. |
-| Cloud `test_postgres.py` | `integration`, `postgres` | Real PostgreSQL, Alembic and production API behavior. |
-| dlp_core `test_vault_hardening.py` | `security` | Vault and keystore security behavior. |
-| dlp_core `test_routing_storage.py` | `security` | Storage, audit, BLOCK and demasking security behavior. |
-| dlp_core `test_features.py` | `contract` | Feature registry contract. |
-| dlp_core eval case-format/red-team tests | `contract` / `security`, `contract` | Typed synthetic evaluation and deterministic leak-contract behavior. |
-| dlp_core `test_holdout_frozen.py` | `regression` | Locks frozen holdout bytes. |
+| Local `test_security.py` | `security` (module) | Deterministic token, origin, CORS, permission and browser isolation tests. |
+| Local `test_no_pii_in_logs.py` | `security` (module) | Synthetic PII must never appear in production-formatted logs. |
+| Local `test_policy_contract.py` | `contract` (per test, 3 nodes) | Cross-component cloud/local policy catalog contract. |
+| Local `test_policy_api.py` | none | In-process FastAPI route tests; no external infrastructure and no explicit cross-component contract marker. |
+| Local `test_api.py` | none | In-process API tests through TestClient; no running service is required. |
+| Local `test_mask_characterization.py` | `regression` (module) | Locks observable route shape and previously characterized behavior; no infrastructure marker. |
+| Cloud `test_auth.py` | `security` (module) | Authentication protection and key/origin security tests. |
+| Cloud `test_credentials.py` | `security` (module) | Credential role and privilege separation. |
+| Cloud `test_isolation.py` | `security` (module) | Tenant data isolation. |
+| Cloud `test_endpoints.py` | none | Fleet API behavior through FastAPI and temporary SQLite; no infrastructure or contract marker. |
+| Cloud `test_validation.py` | none | In-process API input and data validation tests; remain in Fast CI without duplicate Integration selection. |
+| Cloud `test_production.py` | none | Alembic, schema, audit and time-series tests on temporary SQLite; no infrastructure marker. |
+| Cloud `test_dlp_core_import.py` | `contract` (per test, 2 nodes) | Cloud/package import and requirements contract. |
+| Cloud `test_postgres.py` | `integration`, `postgres` (module) | The only test that requires real infrastructure: PostgreSQL 16, Alembic and production API behavior. |
+| dlp_core `test_vault_hardening.py` | `security` (module) | Vault and keystore security behavior. |
+| dlp_core `test_routing_storage.py` | `security` (module) | Storage, audit, BLOCK and demasking security behavior. |
+| dlp_core `test_features.py` | `contract` (per test, 16 nodes) | Feature registry contract. |
+| dlp_core eval `test_case_format.py` | `contract` (per test, 23 nodes) | Typed synthetic evaluation case-format contract. |
+| dlp_core eval `test_redteam.py` | `security` (module), `contract` (per test, 18 nodes) | Deterministic red-team leak-contract behavior. |
+| dlp_core `test_holdout_frozen.py` | `regression` (module) | Locks frozen holdout bytes. |
 
-No filename-only classification was used. All classifications follow test implementation and fixture behavior.
+No filename-only classification was used. All classifications follow test implementation and fixture behavior. After review, no module declares `integration` or `contract` in `pytestmark`: `integration` appears only on `test_postgres.py`, and `contract` is attached to explicit test functions.
 
 Unclassified tests remain unclassified and remain eligible for Fast CI.
 
@@ -286,22 +289,23 @@ Exact node-ID set comparisons, not only totals:
 
 | Suite | Original collected | Fast CI collected | Integration CI collected | Both stages | Neither |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Local backend including shared dlp_core | 742 | 742 | 88 | 88 | 0 |
-| Standalone dlp_core diagnostic suite | 492 | 492 | 57 | 57 | 0 |
-| Cloud backend | 153 | 152 (1 deselected) | 106 (47 deselected) | 105 | 0 |
+| Local backend including shared dlp_core | 742 | 742 | 60 (682 deselected) | 60 | 0 |
+| Standalone dlp_core diagnostic suite | 492 | 492 | 57 (435 deselected) | 57 | 0 |
+| Cloud backend | 153 | 152 (1 deselected) | 3 (150 deselected) | 2 | 0 |
 
-For cloud, the 106 Integration nodes include `test_postgres.py` plus 105 already eligible in Fast; therefore 105 overlap nodes are intentional. The PostgreSQL node is excluded from Fast and included in Integration only.
+For cloud, the 3 Integration nodes include `test_postgres.py` plus 2 per-test contract nodes already eligible in Fast; therefore 2 overlap nodes are intentional. The PostgreSQL node is excluded from Fast and included in Integration only. Without PostgreSQL, the marker expression selects only those 2 contract nodes.
 
 The standalone dlp_core suite is not an extra local CI owner. It is shown separately for package-level verification and to prove the 492-node shared suite remains intact.
 
 ## Exact marker-selection counts
 
 - Local Fast: `742/742` collected, `0` deselected.
-- Local Integration: `88/742` collected, `654` deselected.
+- Local Integration: `60/742` collected, `682` deselected.
 - Standalone dlp_core Fast: `492/492` collected, `0` deselected.
 - Standalone dlp_core Integration: `57/492` collected, `435` deselected.
 - Cloud Fast: `152/153` collected, `1` deselected.
-- Cloud Integration: `106/153` collected, `47` deselected.
+- Cloud Integration with PostgreSQL: `3/153` collected, `150` deselected.
+- Cloud Integration without PostgreSQL: `2/153` collected, `151` deselected.
 
 ## Coverage preservation verification
 
@@ -313,15 +317,15 @@ Set comparisons against baseline node IDs returned:
 
 Coverage set results:
 
-- Local: every original node is in Fast; 88 marked integration/contract nodes are duplicated in Integration; 0 nodes absent from both.
-- dlp_core: every original node is in Fast; 57 marked nodes are duplicated in Integration; 0 nodes absent from both.
-- Cloud: 152 original nodes are in Fast and 106 are in Integration; the one PostgreSQL node is in Integration but excluded from Fast. 0 nodes are absent from both.
+- Local: every original node is in Fast; 60 per-test contract nodes are duplicated in Integration; 0 nodes absent from both.
+- dlp_core: every original node is in Fast; 57 per-test contract nodes are duplicated in Integration; 0 nodes absent from both.
+- Cloud: 152 original nodes are in Fast and 3 are in Integration; the one PostgreSQL node is in Integration but excluded from Fast. 0 nodes are absent from both.
 
 Intentional duplication is documented rather than treated as double coverage by accident:
 
-- All 88 local Integration nodes are also Fast nodes.
+- All 60 local Integration nodes are also Fast nodes.
 - All 57 standalone dlp_core Integration nodes are also Fast nodes.
-- 105 cloud Integration nodes are also Fast nodes.
+- 2 cloud contract nodes are also Fast nodes.
 - The PostgreSQL test is intentionally classified as both Integration and PostgreSQL, and is removed only from Fast via `not postgres`.
 
 ## Marker registration validation
@@ -376,10 +380,12 @@ The local 742-node result means **729 passed plus 13 skipped**. It does not mean
 
 | Suite/command | Collected/selected | Passed | Failed | Skipped | Deselected | Duration |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Local Integration | 88 | 88 | 0 | 0 | 654 | 2.13 s pytest / 4.52 s timed |
-| dlp_core standalone Integration | 57 | 57 | 0 | 0 | 435 | 0.77 s pytest / 2.75 s timed |
-| Cloud Integration with PostgreSQL | 106 | 106 | 0 | 0 | 47 | 35.00 s pytest / 37.18 s timed |
+| Local Integration | 60 | 60 | 0 | 0 | 682 | 2.54 s pytest / 4.52 s timed |
+| dlp_core standalone Integration | 57 | 57 | 0 | 0 | 435 | 0.86 s pytest / 2.75 s timed |
+| Cloud Integration contract subset, `TEST_POSTGRES_URL` unset | 3 | 2 | 0 | 1 | 150 | 1.34 s pytest |
 | Direct PostgreSQL test | 1 | 1 | 0 | 0 | n/a | 1.55 s pytest / 3.12 s timed |
+
+The cloud Integration expression selects the same 3 nodes when PostgreSQL is configured; the PostgreSQL node is validated separately below. Review follow-up re-ran strict collection and the selected suites: local Fast `729 passed, 13 skipped`; cloud Fast `152 passed, 1 deselected`; local Integration `60 passed, 682 deselected`; dlp_core Integration `57 passed, 435 deselected`; cloud contract subset without a PostgreSQL URL `2 passed, 1 skipped, 150 deselected`.
 
 ### Existing CI-equivalent cloud execution
 
@@ -445,7 +451,7 @@ The local backend installation remains unchanged.
 - Add a separate PostgreSQL 16 job.
 - Set `TEST_POSTGRES_URL` to `postgresql+psycopg://doppel:doppel@localhost:5432/doppel_test`.
 - Require `tests/test_postgres.py` as an explicit test target or a non-empty marker selection.
-- Add existing marked contract/integration selections for cloud, local and dlp_core as the scope owner decides, while preserving Fast duplication explicitly.
+- Keep integration selection limited to tests that need real infrastructure and select contract tests by per-test marks; preserve Fast duplication explicitly.
 - Do not accept collection exit code 5 or zero collected tests as success.
 - Do not add model downloads to Fast CI.
 

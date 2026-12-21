@@ -4,6 +4,7 @@
 - **Scope:** Integration CI infrastructure audit and minimal strengthening.
 - **Application changes:** none. No application logic, SQLAlchemy models, migrations, test assertions, or feature defaults were changed.
 - **Hosted validation:** no GitHub-hosted workflow run was observed. Results below are local or disposable-container validation only.
+- **Marker-scope follow-up:** integration/contract marker counts below predate the [03A review follow-up](03a-test-classification.md); the workflow commands and infrastructure checks are unchanged.
 
 ## Audit summary
 
