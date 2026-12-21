@@ -175,6 +175,29 @@ class ContainerSecurityReportTests(unittest.TestCase):
             with self.subTest(output=output), self.assertRaises(report.ScanFailure):
                 self._run_trivy_with_result("doppel-local-ci:sha", output)
 
+    def test_trivy_database_failures_are_classified_as_database_failures(self):
+        for stderr in (
+            "invalid database repository",
+            "FATAL Fatal error init error: DB error: failed to download vulnerability DB",
+            "failed to download vulnerability DB: database download error",
+        ):
+            with self.subTest(stderr=stderr), self.assertRaisesRegex(
+                report.ScanFailure, "vulnerability database failure",
+            ):
+                self._run_trivy_with_result("doppel-local-ci:sha", "", 2, stderr)
+
+    def test_echoed_db_flags_do_not_misclassify_malformed_output(self):
+        flag = "trivy image --cache-dir /tmp/trivy --db-repository ghcr.io/aquasecurity/trivy-db:2"
+        for output, stderr, expected in (
+            ("not-json", flag, "malformed or invalid Trivy JSON output"),
+            ("", flag, "malformed or empty Trivy JSON output"),
+            ("", "download failed: " + flag, "malformed or empty Trivy JSON output"),
+        ):
+            with self.subTest(output=output, stderr=stderr), self.assertRaisesRegex(
+                report.ScanFailure, expected,
+            ):
+                self._run_trivy_with_result("doppel-local-ci:sha", output, returncode=1, stderr=stderr)
+
     def test_missing_hadolint_target(self):
         original = report.HADOLINT_TARGETS
         report.HADOLINT_TARGETS = ("missing/Dockerfile",)

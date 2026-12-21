@@ -14,10 +14,33 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 HADOLINT_TARGETS = ("local-backend/Dockerfile", "cloud-backend/Dockerfile")
+TRIVY_DB_FAILURE_TERMS = (
+    "database",
+    "db error",
+    "db download",
+    "db repository",
+    "vulnerability db",
+)
+TRIVY_NETWORK_FAILURE_TERMS = ("network", "proxy", "dns", "tls", "ssl", "connection refused")
 
 
 class ScanFailure(RuntimeError):
     """A container scan did not produce a trustworthy result."""
+
+
+def classify_trivy_failure(
+    stdout: str, stderr: str, returncode: int, malformed_message: str,
+) -> ScanFailure:
+    lower = "\n".join((stdout, stderr)).lower()
+    if "timeout" in lower or "timed out" in lower:
+        return ScanFailure("timeout")
+    if any(term in lower for term in TRIVY_DB_FAILURE_TERMS):
+        return ScanFailure("vulnerability database failure")
+    if any(term in lower for term in TRIVY_NETWORK_FAILURE_TERMS):
+        return ScanFailure("vulnerability database or network failure")
+    if returncode not in (0, 1):
+        return ScanFailure(f"unexpected exit code {returncode}")
+    return ScanFailure(malformed_message)
 
 
 def classify_hadolint(returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
@@ -183,27 +206,17 @@ def run_trivy(image: str, timeout: int, cache_dir: str, db_repository: str) -> d
     except subprocess.TimeoutExpired as exc:
         raise ScanFailure("timeout") from exc
     if not result.stdout.strip():
-        lower = "\n".join((result.stdout, result.stderr)).lower()
-        if "timeout" in lower or "timed out" in lower:
-            raise ScanFailure("timeout")
-        if "database" in lower or "db" in lower and "download" in lower:
-            raise ScanFailure("vulnerability database failure")
-        if any(term in lower for term in ("network", "proxy", "dns", "tls", "ssl", "connection refused")):
-            raise ScanFailure("vulnerability database or network failure")
-        if result.returncode not in (0, 1):
-            raise ScanFailure(f"unexpected exit code {result.returncode}")
-        raise ScanFailure("malformed or empty Trivy JSON output")
+        raise classify_trivy_failure(
+            result.stdout, result.stderr, result.returncode,
+            "malformed or empty Trivy JSON output",
+        )
     try:
         data = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
-        lower = "\n".join((result.stdout, result.stderr)).lower()
-        if "timeout" in lower or "timed out" in lower:
-            raise ScanFailure("timeout") from exc
-        if "database" in lower or "db" in lower:
-            raise ScanFailure("vulnerability database failure") from exc
-        if any(term in lower for term in ("network", "proxy", "dns", "tls", "ssl", "connection refused")):
-            raise ScanFailure("vulnerability database or network failure") from exc
-        raise ScanFailure("malformed or invalid Trivy JSON output") from exc
+        raise classify_trivy_failure(
+            result.stdout, result.stderr, result.returncode,
+            "malformed or invalid Trivy JSON output",
+        ) from exc
     return classify_trivy_json(data, result.returncode, image_id)
 
 
