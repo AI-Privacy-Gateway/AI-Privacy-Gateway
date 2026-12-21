@@ -1,8 +1,9 @@
 # 05D — Consolidated Security Triage and Enforcement Policy
 
 - **Date:** 2026-12-13
+- **Policy updated:** 2026-12-22 with dated enforcement follow-ups.
 - **Evidence:** existing Task 05A–07B scan reports plus the final local Bandit reporter run.
-- **Policy state:** reporting only for historical vulnerability/static-analysis findings. No severity threshold or automatic dependency update is enabled.
+- **Policy state:** reporting only for historical vulnerability/static-analysis findings until the dated phases below are implemented. No severity threshold or automatic dependency update is enabled by this document alone.
 - **Approval state:** no component-owner remediation or exception approval is recorded in this repository.
 
 ## Triage rules
@@ -28,7 +29,7 @@ Keep these units separate. A scanner result row is not necessarily a unique advi
 | Website npm audit — High/Moderate | Individual advisory IDs not retained in the previous summary. | `zod@4.6.5` (High); `minimatch@3.1.5` and `@typescript-eslint/*` / `typescript-eslint@8.71.0` (Moderate package records). | Website; one High and seven Moderate package records overall, including the two Critical records above. The seven Moderate records are package records, not necessarily seven distinct advisories. | `zod` fix >=4.6.6; `minimatch` reported fixes >=11.0.1 and 11.0.8 for separate advisories. npm marked fixes for TypeScript ESLint records but the exact versions were not retained. | Website owner approval pending. |
 | Trivy local image | 155 unique advisory IDs across 289 vulnerability records; aliases are scanner-feed specific. | 51 unique affected package tuples. Debian OS: 248 records (58 fixed, 190 without a fix in the scan). Python: 41 records, all with a fixed version in the scan. Overall 99 records had fixes. | `doppel-local-ci` image scanned by ID `sha256:e816b840acfa0ea4a10a9d4fbc22a799a699df20a28cda99934984a3a78776d5`; 0 Critical, 59 High, 98 Medium, 116 Low, 16 Unknown. Severity-by-fix cross-tab was not retained. | Known High examples: `jaraco.context==5.3.0`, CVE-2026-23949, fix 6.1.0; `wheel==0.45.1`, CVE-2026-24049, fix 0.46.2. Trivy also reported `filelock` and `setuptools`; do not combine Trivy and pip-audit counts. | Local backend/platform/security owners pending. Re-scan the exact candidate image before approving fixes. |
 | Trivy cloud image | 120 unique advisory IDs across 254 vulnerability records. | 47 unique affected package tuples. Debian OS: 248 records (58 fixed, 190 without a fix in the scan). Python: 6 records, all with a fixed version in the scan. Overall 64 records had fixes. | `doppel-cloud-ci` image scanned by ID `sha256:7b7ee284045479182587bc0b3da921e199867049594bc766aad97695d29925a4`; 0 Critical, 56 High, 92 Medium, 90 Low, 16 Unknown. Severity-by-fix cross-tab was not retained. | `pip==25.0.1` had six Medium/Low records with candidate fixes from 25.3 through 26.2.0. The Debian high records need current package-level report review to identify individual fixes. | Cloud backend/platform/security owners pending. |
-| Bandit cloud-sync URL handling | Rule `B310`; not a vulnerability advisory ID. | One finding for `urllib.request.urlopen` in local cloud sync. | Local backend; Medium severity, High confidence under Bandit. This is a static rule result, not proof of SSRF or exploitability. | No direct fixed version. Review URL source, redirects, DNS/private-network policy, and TLS boundary. | Local backend/network owner and security approval pending. |
+| Bandit cloud-sync URL handling | Rule `B310`; not a vulnerability advisory ID. | One finding for `urllib.request.urlopen` in local cloud sync (`local-backend/app/cloud_sync.py:223`). | Local backend; Medium severity, High confidence under Bandit. This is a static rule result, not proof of SSRF or exploitability. | No direct fixed version. Review URL source, redirects, DNS/private-network policy, and TLS boundary. | Tracked as a separate follow-up ticket outside the CI/CD optimization PR; local backend/network owner and security approval pending. |
 | Bandit XML report parser | Rules `B314` and `B405`; not advisory IDs. | Two findings on `xml.etree.ElementTree` use in `.github/scripts/external_test_report.py`. | CI tooling / future external-result verifier; B314 Medium/High confidence and B405 Low/High confidence. The external test workflow is not active; no exploitation claim is made. | Bandit recommends a hardened XML parser such as `defusedxml`. Decide and test the parser before external report input is enabled. | CI tooling owner approval required before activation. |
 | Bandit evaluation digest | Rule `B324`; not an advisory ID. | One finding on SHA-1 used as an evaluation candidate deduplication key. | dlp_core evaluation; High severity, High confidence by Bandit. Existing source review says it is not used for authentication or integrity. | Keep non-security use explicit; if retained, consider `usedforsecurity=False` in a separately reviewed change. | Evaluation owner review pending; do not use as a security identifier. |
 | Bandit baseline remainder | Rules include `B101`, `B105`, `B110`, `B311`, `B404`, `B603`, `B607`, `B608`, and others. | Historical Task 05C: 1,323 findings / 180 files. Final audit run: 1,330 findings / 186 files. Most are test assertions; the added report scripts explain the expanded CI-tooling scope. | Final run: 1 High, 5 Medium, 1,324 Low; confidence: 1,312 High, 16 Medium, 2 Low. Severity/confidence are tool classifications only. | No blanket suppression or automatic fix. Existing contextual notes remain in [05c-static-security-analysis.md](05c-static-security-analysis.md). | Component owners review findings by reachable source and component; no new exception approved. |
@@ -54,14 +55,28 @@ Keep these units separate. A scanner result row is not necessarily a unique advi
 
 All recommendations require component-owner review. No exploitability, deployed reachability, or remediation approval is inferred from package presence alone.
 
-## Proposed future enforcement
+## Dated enforcement plan
 
-These are proposals only. They are **not enabled** by this audit.
+Valid findings remain report-only until each dated phase is implemented by a reviewed change. The dates and thresholds below are the committed follow-up schedule so report-only does not become permanent; the implementation changes are **not enabled** by this document alone.
 
-- Keep scanner installation, execution, timeout, malformed-output, advisory-service, database, and result-classification failures blocking. Do not let a report-only vulnerability policy mask an incomplete scan.
-- After owners approve a dated baseline, fail on newly introduced confirmed Critical/High findings in production runtime dependencies and container images, with scope rules for production versus development/build-only dependencies.
-- For Bandit, consider only new High-severity/high-confidence results after source reachability review; retain explicit evidence-based treatment for test assertions and evaluation helpers.
-- Keep known historical findings report-only until each component's baseline is reviewed. Do not enable a blanket severity threshold in the current workflow.
+| Effective date | Scope | Enforcement rule | Required follow-up before the date |
+|---|---|---|---|
+| **2027-01-15** | Python and npm dependency audits (`pip-audit`, `npm audit` in `dependency_report.py`) | Block the mandatory job on any **new Critical or High advisory with a fix available** in a production/runtime dependency or lockfile. Findings present in the approved baseline remain report-only; lower severities and findings without a fix remain report-only warnings. | Record a refreshed machine-readable baseline keyed by component/ecosystem/package/advisory/installed version; add baseline-vs-current classification to `dependency_report.py` that exits nonzero only for new qualifying findings; add failure-classification tests and update this register. |
+| **2027-01-15** | Container image scans (`Trivy` in `container_security_report.py`) | Block `local-container`/`cloud-container` on any **new Critical or High vulnerability record with a fixed version** in the scanned image. Baseline records and findings without a fix remain report-only. | Record a baseline keyed by image/package/advisory/fixed version; add new-vs-baseline classification and nonzero exit to `container_security_report.py`; preserve exact image identity, database update, and fail-closed scan errors. |
+| **2027-02-15** | Static analysis (`Bandit` in `static_security_report.py`) | Block `code-quality` on any **new High-severity, High-confidence finding** after source reachability review. Existing baseline findings remain report-only; test/evaluation false positives require explicit narrow, expiring exceptions rather than blanket skips. | Record a baseline keyed by rule/file/fingerprint; add baseline diffing to `static_security_report.py`; review existing High findings and document exception owners/expiry. |
+| **2027-02-15** | Dockerfile lint (`Hadolint` in `container_security_report.py`) | Block `code-quality` on newly introduced warnings/errors beyond the recorded baseline (currently the local Dockerfile unpinned-Torch `DL3013` warning). | Record the baseline by Dockerfile/rule; add baseline classification and nonzero exit for new findings; keep invalid/empty-output rejection. |
+
+Review checkpoints:
+
+- **2027-01-08:** confirm refreshed dependency/container baselines, owner approval, and enforcement implementation are ready to land before the 2027-01-15 effective date.
+- **2027-02-08:** confirm the Bandit/Hadolint baselines, reachability review, exception records, and implementation are ready before the 2027-02-15 effective date.
+- If a date must slip, record the reason, accountable owner, and revised date in this file through a reviewed change before the effective date. Do not silently extend report-only status.
+
+Enforcement invariants for every phase:
+
+- Keep scanner installation, execution, timeout, malformed-output, advisory-service, database, and result-classification failures blocking. Do not let a report-only or baseline policy mask an incomplete scan.
+- Define production/runtime versus development/build-only scope explicitly per component; do not combine development tools, production packages, and OS packages into one count.
+- Keep known historical findings report-only until their component baseline is approved. Do not enable a blanket severity threshold for all historical findings in the current workflow.
 - Require exceptions to name the owner, component, package/rule and advisory ID, affected version, rationale/evidence, mitigation, approval, review date, and expiry. Exceptions must be narrow, time-bounded, and re-evaluated when fixes or exposure change.
 - Do not use wildcard package/rule suppressions, unbounded historical allowlists, or automatic upgrades as a substitute for review.
 
