@@ -119,7 +119,7 @@ Install the exact direct Python quality/scanner pins with:
 
 ```sh
 python -m pip install -r .github/requirements-ci.txt
-python -m ruff check local-backend cloud-backend packages/dlp_core scripts .github/scripts
+python -m ruff check local-backend cloud-backend packages/dlp_core scripts .github/scripts .github/scripts
 python .github/scripts/quality_report.py
 python .github/scripts/test_quality_report.py
 python .github/scripts/test_dependency_report.py
