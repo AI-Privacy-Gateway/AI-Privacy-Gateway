@@ -5,6 +5,7 @@ on:
     branches: [development, testing, main]
   push:
     branches: [development, testing, main]
+  merge_group:
   workflow_dispatch:
 
 concurrency:

@@ -1818,17 +1818,17 @@ GitHub Actions runs Fast CI, Integration CI, and a non-required Testing gate. Th
 
 | Workflow | Triggers | Required aggregate check |
 |---|---|---|
-| Fast CI (`.github/workflows/ci.yml`) | PR/push to `development`, `testing`, `main`; manual dispatch | `required-checks` |
-| Integration CI (`.github/workflows/integration.yml`) | Push to `development`, `testing`, `main`; PR to `testing`, `main`; manual dispatch | `integration-required` |
+| Fast CI (`.github/workflows/ci.yml`) | PR/push to `development`, `testing`, `main`; merge queue; manual dispatch | `required-checks` |
+| Integration CI (`.github/workflows/integration.yml`) | Push to `development`, `testing`, `main`; PR to `testing`, `main`; merge queue; manual dispatch | `integration-required` |
 | Testing gate (`.github/workflows/testing-gate.yml`) | PR to `testing`, `main`; manual dispatch | None (placeholder, not required) |
 
-PRs to `development` run Fast CI only. Both required workflows use read-only permissions, ref-scoped concurrency with cancellation, job timeouts, and fail-closed aggregate gates: missing, skipped, cancelled, failed, or malformed upstream results fail.
+PRs to `development` run Fast CI only. Queued entries in the active `development` merge queue run Fast CI and Integration CI through their `merge_group` triggers. Both required workflows use read-only permissions, ref-scoped concurrency with cancellation, job timeouts, and fail-closed aggregate gates: missing, skipped, cancelled, failed, or malformed upstream results fail.
 
 **Security and quality:** tests, lint/typecheck/build, workflow validation, integration/container checks, and unapproved Gitleaks findings are blocking. Valid findings from `pip-audit`, `npm audit`, Bandit, Hadolint, Trivy, Ruff format, and mypy are report-only, but any scanner/install/checksum/database/network failure is blocking. Report-only is not a waiver. Known findings and the dated enforcement plan (2027-01-15 for new Critical/High dependency/container findings with fixes; 2027-02-15 for Bandit/Hadolint) are in the [security policy](docs/ci/README.md#security-and-quality-policy).
 
-**Branch protection:** not active; remote and inherited rules are unknown. Proposed required checks are `required-checks` on all three branches plus `integration-required` on `testing` and `main`. See [Branch protection](docs/ci/README.md#branch-protection).
+**Branch protection:** the repository ruleset `development` is active: 1 approval, code-owner review, last-push approval, review-thread resolution, linear history, no force-push/deletion, `code_quality` errors, Copilot review, and a rebase merge queue. No required status checks are configured yet, so add `required-checks` (and `integration-required` on `testing`/`main`) there; no repository ruleset currently covers `testing` or `main`. Inherited organization rulesets and `.github/CODEOWNERS` placeholders still need owner action. See [Branch protection](docs/ci/README.md#branch-protection).
 
-**Current limits:** hosted validation passed at `e6d7a2f` and later Fast CI #18 at `1f4d359`, but raw logs were inaccessible and later branch changes still need a fresh hosted run. The website production-build flake (#15/#17 failed, #16/#18 passed) is unresolved. Local containers use CPU-only Torch; production GPU support, existing-data migration safety, external testing activation, security remediation, and branch-protection activation remain pending. See [Current status and limits](docs/ci/README.md#current-status-and-limits).
+**Current limits:** hosted Fast CI passed all eight jobs, including `required-checks`, on `2f148d8` (run `50934858622`, 2026-12-22); earlier validation passed at `e6d7a2f` and `1f4d359`, while Integration CI last passed on `1166d0d` and later branch changes still need a fresh hosted run. Raw hosted logs were inaccessible. The website production-build flake (#15/#17 failed, #16/#18 passed, `2f148d8` passed) is unresolved. Local containers use CPU-only Torch; production GPU support, existing-data migration safety, external testing activation, security remediation, and enforcement of required status checks remain pending. See [Current status and limits](docs/ci/README.md#current-status-and-limits).
 
 ---
 

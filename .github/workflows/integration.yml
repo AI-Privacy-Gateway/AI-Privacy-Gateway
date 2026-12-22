@@ -5,6 +5,7 @@ on:
     branches: [development, testing, main]
   pull_request:
     branches: [testing, main]
+  merge_group:
   workflow_dispatch:
 
 concurrency:

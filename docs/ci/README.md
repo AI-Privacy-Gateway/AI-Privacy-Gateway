@@ -6,11 +6,11 @@ This is the single operational reference for the checked-in CI/CD pipeline: what
 
 | Workflow | Triggers | Mandatory jobs | Required aggregate check |
 |---|---|---|---|
-| Fast CI (`.github/workflows/ci.yml`) | PR and push to `development`, `testing`, `main`; manual dispatch | `code-quality`, `secret-scanning`, `local-backend`, `cloud-backend`, `extension`, `dashboard`, `website` | `required-checks` |
-| Integration CI (`.github/workflows/integration.yml`) | Push to `development`, `testing`, `main`; PR to `testing`, `main`; manual dispatch | `local-integration`, `cloud-integration`, `local-container`, `cloud-container` | `integration-required` |
+| Fast CI (`.github/workflows/ci.yml`) | PR and push to `development`, `testing`, `main`; merge queue; manual dispatch | `code-quality`, `secret-scanning`, `local-backend`, `cloud-backend`, `extension`, `dashboard`, `website` | `required-checks` |
+| Integration CI (`.github/workflows/integration.yml`) | Push to `development`, `testing`, `main`; PR to `testing`, `main`; merge queue; manual dispatch | `local-integration`, `cloud-integration`, `local-container`, `cloud-container` | `integration-required` |
 | Testing gate (`.github/workflows/testing-gate.yml`) | PR to `testing`, `main`; manual dispatch | `evals and red-team gate` | None |
 
-A PR to `development` runs Fast CI only. All workflows use read-only permissions, ref-scoped concurrency with cancellation, and bounded job timeouts. Both aggregate gates fail closed: a missing, skipped, cancelled, failed, or malformed upstream result is never a pass. Testing gate is a lightweight placeholder and is not a proposed required check.
+A PR to `development` runs Fast CI only. The active `development` merge queue runs Fast CI and Integration CI on queued `merge_group` refs; both required workflows declare `merge_group` so the same mandatory jobs and aggregate gates validate the queued merge. All workflows use read-only permissions, ref-scoped concurrency with cancellation, and bounded job timeouts. Both aggregate gates fail closed: a missing, skipped, cancelled, failed, or malformed upstream result is never a pass. Testing gate is a lightweight placeholder and is not a proposed required check.
 
 Third-party actions are pinned to full commit SHAs. `.github/dependabot.yml` sends weekly updates for GitHub Actions, pip manifests, and npm lockfiles. Downloaded tools (Actionlint, Gitleaks, Hadolint, Trivy) are version-pinned and checksum-verified; Python scanner pins live in `.github/requirements-ci.txt`. Caches are keyed by dependency files, separate BuildKit scopes, and the daily Trivy database key.
 
@@ -178,35 +178,42 @@ Start with the failed run, attempt, full source SHA, target branch, job, first f
 | API readiness failure | Capture bounded startup logs, health status/service identity, port, and environment flags. Optional model/agent/cloud features should be disabled for smoke tests. Keep `/health` identity checks; process-alive alone is not success. |
 | Container build/runtime failure | Confirm root build context, CPU-Torch local index, separate cloud requirements, no image push, network/service names using `GITHUB_RUN_ID`, and cleanup. Do not inject credentials or change dependency scope to pass the build. |
 | Website production build failure | Capture the first `npm run build` error, Node/npm versions, page/commit, and available cache metadata. A local Turbopack `next/font/google` error and webpack diagnostic success are not proof of the hosted cause. Keep `next build` mandatory; do not silently switch bundlers, add retries, or suppress errors. |
-| Missing/incorrect required check or testing gate skip | Check trigger filters, workflow enabled state, job labels, run/attempt, and aggregate `needs`. Confirm Testing gate exit code 5 only means no `model`/`eval` tests are registered yet; other errors must fail. A skipped/cancelled required check is not a pass. |
+| Missing/incorrect required check or testing gate skip | Check trigger filters, workflow enabled state, job labels, run/attempt, and aggregate `needs`. Confirm Testing gate exit code 5 only means no `model`/`eval` tests are registered yet; other errors must fail. A skipped/cancelled required check is not a pass. For queued merges, inspect the `merge_group` run separately from the PR run; Fast CI and Integration CI both declare `merge_group`. |
 | Branch protection behavior | Inspect effective repository and inherited organization rulesets plus check-provider identity. Do not infer protection state from YAML or a successful run. See [Branch protection](#branch-protection). |
 
 ## Branch protection
 
-Branch protection is **not activated**; current remote and inherited rules are unknown. Planning is complete, pending repository-owner approval and an authorized inspection.
+Verified against the public GitHub API on 2026-12-22. The repository ruleset `development` (ID `28814765`, enforcement `active`) targets the default branch `development`. No repository ruleset currently applies to `testing` or `main`. Inherited organization rulesets could not be enumerated without authentication and still require an owner check.
 
-| Branch | Required aggregate checks | Proposed approvals |
+Active `development` rules:
+
+- Block force pushes (`non_fast_forward`) and branch deletion, and require linear history.
+- Require pull requests: at least 1 approving review, code-owner review, approval of the most recent push, resolution of all review threads, and extra approval for unattributed changes. Merge, squash, and rebase methods are allowed by the rule, but linear history effectively requires squash or rebase.
+- Require error-free `code_quality` results and Copilot code review.
+- Enable a merge queue (`REBASE`, `ALLGREEN`, up to 5 entries, 5-minute minimum wait). Fast CI and Integration CI declare `merge_group`, so both workflows run for queued entries.
+- **No required status checks rule is configured.** `required-checks` and `integration-required` are not yet enforced as required checks by the ruleset.
+
+Remaining GitHub-side rollout (repository owner):
+
+| Branch | Required aggregate checks to add | Approvals |
 |---|---|---|
-| `development` | `required-checks` | 1 |
+| `development` | `required-checks` (add to active ruleset) | 1 (already enforced) |
 | `testing` | `required-checks`, `integration-required` | 1 |
 | `main` | `required-checks`, `integration-required` | 2, subject to owner capacity |
 
-Proposed settings: require pull requests and conversation resolution; owner-decided stale-approval dismissal and strict up-to-date checks; block force-push and deletion; enforce for administrators; keep routine bypass actors empty. Require only the aggregate labels above, not individual upstream jobs, Testing gate, or unvalidated checks. Do not enable a merge queue because no workflow declares `merge_group`. `.github/CODEOWNERS` still contains placeholder handles; establish real owner identities before relying on automatic review assignment.
-
-Activation and rollback:
-
-1. Inspect **Settings → Rules → Rulesets** (including inherited rulesets) and **Settings → Branches** first; record effective rules and choose the existing governance mechanism. Verify the check provider is the expected GitHub Actions App and exact labels exist before saving.
-2. Create one exact-branch rule per branch with the proposed approvals/check list. Approve stale/strict settings and bypass policy separately.
-3. Record actor, timestamp, rule metadata, check/App identities, and settings. Reopen the rule to confirm active state, then verify with an ordinary PR. For staged rollout, avoid changing a branch with active validation PRs if it would block unrelated work, and report any branch left unprotected/unknown.
-4. Negative verification (failed upstream, missing/pending/cancelled check, insufficient approvals, unresolved conversation) must block merge; do not manufacture failures on protected branches or use bypass for testing.
-5. Rollback requires owner approval and an authorized operator. Fix the mistaken target/check/App binding or temporarily disable only the affected rule; do not remove unrelated/organization rules. Record the decision and before/after settings, then re-enable after verification. Never use force-push, branch deletion, check bypass, or merging a failing PR as rollback.
+1. Inspect **Settings → Rules → Rulesets** (including inherited organization rulesets) and **Settings → Branches** before changing settings. Recent Fast CI check runs report through the `github-actions` app; verify the check provider and exact labels again before binding required status checks.
+2. Add only the aggregate labels above to required status checks, not individual upstream jobs, Testing gate, or unvalidated checks. Owner decides strict up-to-date checks, stale-approval dismissal, administrator enforcement, and bypass actors.
+3. Replace the placeholder handles in `.github/CODEOWNERS` with real users or teams. The active ruleset enables code-owner review, so placeholders cannot provide the intended ownership enforcement.
+4. If adding rulesets to `testing` or `main`, create one exact-branch rule per branch and confirm the effective rules. Avoid changing a branch with active validation PRs if it would block unrelated work.
+5. Verify with an ordinary PR that insufficient approvals, unresolved conversations, failed or missing aggregate checks, and merge-queue failures block merge. Do not manufacture failures on protected branches or use bypass for testing.
+6. Rollback requires owner approval and an authorized operator. Fix the mistaken target/check/app binding or temporarily disable only the affected rule or check; do not remove unrelated organization rules. Record the decision and before/after settings, then re-enable after verification. Never use force-push, branch deletion, check bypass, or merging a failing PR as rollback.
 
 ## Current status and limits
 
-- Hosted workflow-status validation passed for Fast CI #16, Integration CI #4, and Testing gate #4 at source `e6d7a2f`; later Fast CI #18 passed the website job and `required-checks` on `1f4d359`. Raw hosted logs returned HTTP 403, so exact counts, scanner summaries, cache hits, and printed image IDs were not independently verified. Later branch changes (narrowed markers, synthetic-eval Gitleaks allowlist, Node 24, Dependabot expansion, CI-script hardening) are locally validated only until a fresh hosted run is recorded.
-- The website production build failed in Fast CI #15/#17 and passed in #16/#18 without website source changes; the hosted root cause remains unresolved.
-- Branch protection is planning-only; remote rulesets and check-run App identity have not been verified/activated.
+- Hosted workflow-status validation: Fast CI passed all eight jobs, including `required-checks`, on `2f148d8` (run `50934858622`, 2026-12-22). Earlier, Fast CI #16, Integration CI #4, and Testing gate #4 passed at source `e6d7a2f`; Fast CI #18 passed the website job and `required-checks` on `1f4d359`; Integration CI last passed on `1166d0d` (2026-12-16). Raw hosted logs returned HTTP 403, so exact counts, scanner summaries, cache hits, and printed image IDs were not independently verified. Later branch changes (merge-queue triggers, branch-protection/current-status corrections and CI-script hardening) are locally validated only until a fresh hosted run is recorded.
+- The website production build failed in Fast CI #15/#17 and passed in #16/#18 and on `2f148d8` without website source changes; the hosted root cause remains unresolved.
+- Repository ruleset `development` is active with the rules in [Branch protection](#branch-protection), but no required status checks rule is configured yet, so aggregate gates are not enforced by GitHub. No repository ruleset covers `testing` or `main`, and inherited organization rulesets are unverified.
 - Testing gate remains a placeholder, not comprehensive Deep Testing or a completed red-team gate.
 - External testing is not activated: no external repository, revision, authentication, command, or result contract is configured. The dormant `.github/scripts/external_test_report.py` is reserved for fail-closed JUnit verification; activation requires owner-approved repository/command/acceptance/security/artifact inputs, and the job must not join `integration-required` until a real hosted validation passes.
 - Known vulnerability/static-analysis findings remain report-only; remediation, enforcement phases, production GPU support, migration safety for existing customer data, release automation, and deployment remain pending.
-- Owner follow-ups: replace `.github/CODEOWNERS` placeholders with real handles; decide Ruff format/mypy enforcement policy; investigate the website build flake; activate and verify branch protection.
+- Owner follow-ups: replace `.github/CODEOWNERS` placeholders with real handles; add required aggregate status checks to the active ruleset and decide rulesets for `testing`/`main`; decide Ruff format/mypy enforcement policy; investigate the website build flake.
