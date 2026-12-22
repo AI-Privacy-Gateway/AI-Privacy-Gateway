@@ -69,7 +69,7 @@ The existing CI can provision:
 
 - Ubuntu runners;
 - Python 3.12;
-- Node 20;
+- Node 24;
 - PostgreSQL 16;
 - Docker and Buildx;
 - disposable local/cloud Uvicorn processes;

@@ -1828,9 +1828,9 @@ Both required workflows use read-only permissions, ref-scoped concurrency with c
 
 - **Fast CI** runs local-backend pytest (including shared `packages/dlp_core`), cloud-backend pytest without PostgreSQL, extension tests/lint, dashboard typecheck/build, website typecheck/lint/build, code quality, and full-history secret scanning. Each component job also audits its resolved dependencies after dependency installation.
 - **Code quality** runs Actionlint, blocking Ruff correctness checks, report-only Ruff format/mypy baselines, CI-tooling dependency audit, Bandit, and Hadolint reporting, plus regression tests for the report classifiers.
-- **Secret scanning** runs checksum-verified Gitleaks 8.30.1 over complete fetched history and merge-parent diffs with `--redact`; temporary raw reports are validated, summarized without matched values/snippets, and removed. Allowlists are exact AND-scoped rule + immutable commit + path entries for reviewed historical false positives.
+- **Secret scanning** runs checksum-verified Gitleaks 8.30.1 over complete fetched history and merge-parent diffs with `--redact`; temporary raw reports are validated, summarized without matched values/snippets, and removed. Allowlists are exact AND-scoped rule/path/commit entries for reviewed historical false positives, plus bounded exact-file rule allowlists for reviewed synthetic evaluation fixtures.
 - **Integration CI** adds PostgreSQL 16-backed cloud tests with exact `test_postgres_end_to_end` JUnit verification, fresh/repeated Alembic migration and schema-vs-model checks, local/cloud API `/health` readiness smoke tests, Docker image builds/inspection for both backends, checksum-verified Trivy 0.77.0 scans of the exact built images, and local/cloud container runtime health checks.
-- **Third-party actions** are pinned to full commit SHAs (with version comments); `.github/dependabot.yml` sends weekly `github-actions` update PRs. Downloaded standalone tools (Actionlint, Gitleaks, Hadolint, Trivy) are version-pinned and verified against their release checksum files; Python quality/scanner tools are directly pinned in `.github/requirements-ci.txt`.
+- **Third-party actions** are pinned to full commit SHAs (with version comments); `.github/dependabot.yml` sends weekly update PRs for GitHub Actions, pip requirements/manifests, and npm lockfiles. Downloaded standalone tools (Actionlint, Gitleaks, Hadolint, Trivy) are version-pinned and verified against their release checksum files; Python quality/scanner tools are directly pinned in `.github/requirements-ci.txt`.
 
 ### Security and quality policy
 
@@ -1840,7 +1840,7 @@ Both required workflows use read-only permissions, ref-scoped concurrency with c
 
 ### Hosted validation and branch protection
 
-Hosted workflow-status validation passed at source `e6d7a2f` (Fast CI #16, Integration CI #4, Testing gate #4); later Fast CI #18 also passed the website job and `required-checks` on `1f4d359`. Raw hosted logs returned HTTP 403, so exact test counts, scanner summaries, cache hits, and printed image IDs were not independently verified; successful checks are revision-specific and do not prove branch protection is active.
+Hosted workflow-status validation passed at source `e6d7a2f` (Fast CI #16, Integration CI #4, Testing gate #4); later Fast CI #18 also passed the website job and `required-checks` on `1f4d359`. Raw hosted logs returned HTTP 403, so exact test counts, scanner summaries, cache hits, and printed image IDs were not independently verified; successful checks are revision-specific and do not prove branch protection is active. Later changes on this branch — narrowed test markers, the synthetic-eval Gitleaks allowlist, Node 24, expanded Dependabot coverage, and CI-script hardening — were locally validated only until a fresh hosted run is recorded.
 
 Proposed branch protection (not yet activated; see the [developer guide](docs/ci/developer-ci-guide.md#branch-protection-proposal) and [runbook](docs/ci/ci-troubleshooting-runbook.md#branch-protection-activation-and-rollback)):
 

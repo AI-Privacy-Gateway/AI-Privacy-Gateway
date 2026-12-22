@@ -20,7 +20,7 @@ git switch -c feat/short-name
 git push -u origin feat/short-name
 ```
 
-Use the GitHub pull-request UI and the repository PR template to select the target branch, summarize the change, complete privacy/testing checklists, and request required reviewers. The template describes CODEOWNERS, but no CODEOWNERS file currently exists in the repository; do not assume automatic owner assignment. No `gh` CLI requirement is established by this repository.
+Use the GitHub pull-request UI and the repository PR template to select the target branch, summarize the change, complete privacy/testing checklists, and request required reviewers. The template describes CODEOWNERS; `.github/CODEOWNERS` currently exists only as a template with placeholder handles, so do not assume automatic owner assignment until real identities are confirmed. No `gh` CLI requirement is established by this repository.
 
 Keep CI changes and documentation changes in reviewable chunks where practical. Workflow, scanner-policy, and helper-script changes should include focused validation and should not mix unrelated application or dependency upgrades.
 
@@ -36,11 +36,11 @@ Pushes to `development`, `testing`, and `main` run both Fast CI and Integration 
 
 The stable aggregate job names are `required-checks` and `integration-required`. Fast CI has seven mandatory upstream jobs (`code-quality`, `secret-scanning`, `local-backend`, `cloud-backend`, `extension`, `dashboard`, `website`); Integration CI has four (`local-integration`, `cloud-integration`, `local-container`, `cloud-container`). The aggregate gates are `if: always()` and fail unless every expected upstream result is `success`. A skipped, cancelled, missing, malformed, or failed result is never a pass. The branch-protection proposal is in [Branch Protection Proposal](#branch-protection-proposal); it is not evidence that checks are currently enforced by GitHub settings.
 
-Third-party actions are pinned to full commit SHAs with version comments. `.github/dependabot.yml` opens weekly `github-actions` update PRs; when merging those, keep the SHA pin and version comment consistent. Downloaded standalone CLI tools are version-pinned and checksum-verified by the workflow steps; do not replace them with unpinned installs.
+Third-party actions are pinned to full commit SHAs with version comments. `.github/dependabot.yml` opens weekly update PRs for GitHub Actions, pip manifests/requirements, and npm lockfiles; when merging those, keep action SHA pins/version comments and lockfiles consistent. Downloaded standalone CLI tools are version-pinned and checksum-verified by the workflow steps; do not replace them with unpinned installs.
 
 ## Integration CI Infrastructure
 
-- **Pytest markers:** `integration`, `postgres`, `contract`, `security`, and `regression` are registered in all three pytest configurations. Fast selection is `-m "not postgres"`; Integration selection is `-m "postgres or integration or contract"`. `integration` is reserved for tests that require real infrastructure (currently only the PostgreSQL end-to-end test), and `contract` is applied per test to explicit API/data contracts. Fast retains all non-PostgreSQL tests, including security, regression, and contract markers; Integration overlaps Fast only for those per-test contract nodes.
+- **Pytest markers:** `integration`, `postgres`, `contract`, `security`, `regression`, `model`, and `eval` are registered in all three pytest configurations. Fast selection is `-m "not postgres"`; Integration selection is `-m "postgres or integration or contract"`. `integration` is reserved for tests that require real infrastructure (currently only the PostgreSQL end-to-end test), and `contract` is applied per test to explicit API/data contracts. Fast retains all non-PostgreSQL tests, including security, regression, and contract markers; Integration overlaps Fast only for those per-test contract nodes. `model` and `eval` are reserved for the Testing gate's model-dependent selection and currently select no tests until those features land.
 - **Shared package:** `local-backend/pytest.ini` also collects `../packages/dlp_core`; there is no separate shared-core job.
 - **PostgreSQL:** Integration CI's cloud pytest job uses PostgreSQL 16 with a service health check and synthetic `doppel` test credentials. `TEST_POSTGRES_URL` points to `localhost:5432` on the runner. The database is disposable and expected empty for the PostgreSQL end-to-end test.
 - **JUnit:** after pytest, a parser requires exactly one testcase named exactly `test_postgres_end_to_end`, with no failure, error, or skipped result. Missing, malformed, duplicate, skipped, or failed execution blocks the job.
@@ -55,7 +55,7 @@ Integration limits: Fast and Integration CI do not prove real pinned-model infer
 
 ## Local Reproduction
 
-Run commands in the indicated working directory with the corresponding project dependencies installed. Fast CI uses Python 3.12, Node 20, and Ubuntu hosted runners; local OS/runtime differences can affect reproduction.
+Run commands in the indicated working directory with the corresponding project dependencies installed. Fast CI uses Python 3.12, Node 24 LTS, and Ubuntu hosted runners; local OS/runtime differences can affect reproduction.
 
 ### Python suites
 
@@ -119,7 +119,7 @@ Install the exact direct Python quality/scanner pins with:
 
 ```sh
 python -m pip install -r .github/requirements-ci.txt
-python -m ruff check local-backend cloud-backend packages/dlp_core scripts .github/scripts .github/scripts
+python -m ruff check local-backend cloud-backend packages/dlp_core scripts .github/scripts
 python .github/scripts/quality_report.py
 python .github/scripts/test_quality_report.py
 python .github/scripts/test_dependency_report.py
@@ -168,12 +168,12 @@ The complete symptom-by-symptom procedure is in the [troubleshooting runbook](ci
 | Ruff correctness | 0.17.7 via `.github/requirements-ci.txt` | Blocking `E9`/`F` correctness checks with exact documented `F401` exceptions. |
 | Ruff format / mypy | 0.17.7 / 1.19.1 in the quality environment | Report-only baselines; tool/output failures block. |
 | Gitleaks | 8.30.1, checksum-verified release, full history | Blocking; redacted full-history and merge-parent scan with sanitized summaries. |
-| pip-audit / npm audit | pip-audit 2.9.0 / npm from configured Node 20 | Resolved-environment audits; valid findings report-only, incomplete scans block. |
+| pip-audit / npm audit | pip-audit 2.9.0 / npm from configured Node 24 | Resolved-environment audits; valid findings report-only, incomplete scans block. |
 | Bandit | 1.9.4 in the quality environment | JSON baseline; valid findings report-only, scanner failures block. |
 | Hadolint | 2.16.1, checksum-verified binary | Dockerfile JSON baseline; findings report-only, invalid/empty output blocks. |
 | Trivy | 0.77.0, checksum-verified archive | Exact built-image vulnerability scan; valid findings report-only, CLI/DB/network/image/identity failures block. |
 
-Do not add a scanner exception to make a run green. For a proposed exception, first determine the exact rule/advisory, affected file/package/image and immutable revision; document evidence, reachability, mitigation, accountable component owner, security/owner approver, review date, and expiry in a reviewed change. Historical Gitleaks allowlists are exact immutable rule/path/commit entries and do not authorize a new exception. Any exception must be narrow, time-bounded, and re-evaluated when fixes or exposure change. No vulnerability waiver is currently approved by these CI reports.
+Do not add a scanner exception to make a run green. For a proposed exception, first determine the exact rule/advisory, affected file/package/image and immutable revision; document evidence, reachability, mitigation, accountable component owner, security/owner approver, review date, and expiry in a reviewed change. Historical Gitleaks allowlists are exact immutable rule/path/commit entries and do not authorize a new exception; the reviewed synthetic evaluation JWT fixtures are bounded to the exact `jwt` and `generic-api-key` rules and two exact file paths. Any exception must be narrow, time-bounded, and re-evaluated when fixes or exposure change. No vulnerability waiver is currently approved by these CI reports.
 
 For a CI infrastructure defect, capture sanitized run metadata and exact failing command/tool version, runner/runtime details available in the logs, and whether the same revision reproduces locally. Route it to the CI/CD maintainer; involve the relevant backend/frontend/platform/security owner according to the failing component. Never include secret values, raw Gitleaks reports, real PII, production credentials, or raw unredacted scanner output in an issue. Do not bypass, rename, disable, or mark mandatory checks successful by hand.
 
@@ -181,7 +181,7 @@ For a CI infrastructure defect, capture sanitized run metadata and exact failing
 
 - Fast CI #16, Integration CI #4, and Testing gate #4 passed for source `e6d7a2f` (PR #6 targeting `testing`). GitHub Actions API confirms job/step conclusions, but raw logs returned HTTP 403, so exact test counts, scanner summaries, cache hits, and printed image IDs were not verified.
 - Later Fast CI #18 passed the website job and `required-checks` on docs-only source `1f4d359`. Fast CI #15 and #17 failed at `npm run build`; no website source change correlates with the failures, and the hosted root cause remains unresolved. See the [runbook](ci-troubleshooting-runbook.md#known-resolved-and-unresolved-incidents).
-- `.github/workflows/testing-gate.yml` is unchanged. Its successful hosted status is not evidence of comprehensive model evaluation, Deep Testing, or red-team coverage, and it is not proposed as a required check.
+- `.github/workflows/testing-gate.yml` remains a lightweight placeholder and is not evidence of comprehensive model evaluation, Deep Testing, or red-team coverage, and it is not proposed as a required check. Its model/eval markers now fail fast on unregistered markers and explicitly report when no model/eval tests are selected yet.
 - Report-only vulnerability findings remain unresolved pending component-owner review and the enforcement dates in [05d](05d-security-triage-and-enforcement-policy.md). Successful CI is not a clean bill of health.
 - External testing is not activated; the contract of record is [Task 08](08-external-testing-integration-contract.md), which requires owner-approved repository, command, acceptance, security, and artifact inputs before implementation.
 
