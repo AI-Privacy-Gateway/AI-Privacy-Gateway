@@ -107,3 +107,12 @@ targetRules = ["generic-api-key", "gcp-api-key", "github-pat", "private-key", "s
 condition = "AND"
 commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
 paths = ['''^local-backend/dlp_core/tier1/test_tier1\.py$''']
+
+[[allowlists]]
+description = "Synthetic JWT examples in the cloud policy-simulation default eval set and its deterministic generator; bounded to exact rules and files so future real tokens are not suppressed."
+targetRules = ["jwt", "generic-api-key"]
+condition = "AND"
+paths = [
+  '''^cloud-backend/app/eval_sets/default\.jsonl$''',
+  '''^cloud-backend/scripts/make_default_cases\.py$''',
+]
