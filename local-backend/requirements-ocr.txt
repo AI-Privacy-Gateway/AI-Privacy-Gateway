@@ -1,0 +1,14 @@
+# F3 OCR extra (DLP_OCR_ENABLED). Optional: the base install never imports these.
+#   cd local-backend && .venv/bin/pip install -r requirements-ocr.txt
+# Plus the native engine (not a pip package):
+#   Debian/Ubuntu: apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-ara
+#   macOS:         brew install tesseract tesseract-lang
+#   Windows:       bundle tesseract.exe + eng.traineddata + ara.traineddata with the installer
+# Engine choice and evidence: docs/adr/0002-ocr-engine-and-scanned-pdf-redaction.md
+# No pytesseract: the engine calls the binary over stdin/stdout so the unredacted page is
+# never written to a temp file (ADR 0002, "Temporary files").
+Pillow>=10.1
+numpy>=1.26
+# Visual PII (faces, signatures, QR codes, barcodes) and image I/O for PNG/JPEG/WebP.
+# Plus the pinned face model: python scripts/fetch_model.py --name face-yunet
+opencv-python-headless>=4.10
