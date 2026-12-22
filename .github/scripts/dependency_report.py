@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -46,14 +47,33 @@ def classify_pip_audit(returncode: int, stdout: str, stderr: str) -> dict[str, A
         raise ScanFailure("invalid or malformed scanner output") from exc
     if not isinstance(data, dict) or not isinstance(data.get("dependencies"), list):
         raise ScanFailure("invalid or malformed scanner output")
-    vulnerable = [item for item in data["dependencies"] if isinstance(item, dict) and item.get("vulns")]
+    dependencies = data["dependencies"]
+    audited: list[dict[str, Any]] = []
+    for item in dependencies:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"]:
+            raise ScanFailure("invalid or malformed scanner output")
+        if "skip_reason" in item:
+            if not isinstance(item["skip_reason"], str) or not item["skip_reason"] or item.get("vulns"):
+                raise ScanFailure("invalid or malformed scanner output")
+            continue
+        if (
+            not isinstance(item.get("version"), str)
+            or not item["version"]
+            or not isinstance(item.get("vulns"), list)
+        ):
+            raise ScanFailure("invalid or malformed scanner output")
+        for vuln in item["vulns"]:
+            if not isinstance(vuln, dict) or not isinstance(vuln.get("id"), str) or not vuln["id"]:
+                raise ScanFailure("invalid or malformed scanner output")
+        audited.append(item)
+    vulnerable = [item for item in audited if item["vulns"]]
     if returncode not in (0, 1):
         raise ScanFailure(f"unexpected exit code {returncode}")
     if (returncode == 0) != (not vulnerable):
         raise ScanFailure("pip-audit exit status did not match vulnerability output")
     if vulnerable:
-        return {"status": "vulnerabilities", "dependencies": len(data["dependencies"]), "vulnerable": vulnerable}
-    return {"status": "clean", "dependencies": len(data["dependencies"]), "vulnerable": []}
+        return {"status": "vulnerabilities", "dependencies": len(dependencies), "vulnerable": vulnerable}
+    return {"status": "clean", "dependencies": len(dependencies), "vulnerable": []}
 
 
 def classify_npm_audit(returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
@@ -77,10 +97,18 @@ def classify_npm_audit(returncode: int, stdout: str, stderr: str) -> dict[str, A
     if not isinstance(metadata, dict) or not isinstance(vulnerabilities, dict):
         raise ScanFailure("invalid or malformed scanner output")
     counts = metadata.get("vulnerabilities")
-    if not isinstance(counts, dict):
+    if not isinstance(counts, dict) or "total" not in counts:
         raise ScanFailure("invalid or malformed scanner output")
-    total = sum(int(value) for key, value in counts.items() if key not in ("total",) and isinstance(value, int))
-    listed = sum(1 for value in vulnerabilities.values() if isinstance(value, dict))
+    for key, value in counts.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ScanFailure("invalid or malformed scanner output")
+    total = sum(value for key, value in counts.items() if key != "total")
+    if total != counts["total"]:
+        raise ScanFailure("invalid or malformed scanner output")
+    for value in vulnerabilities.values():
+        if not isinstance(value, dict):
+            raise ScanFailure("invalid or malformed scanner output")
+    listed = len(vulnerabilities)
     if returncode not in (0, 1):
         raise ScanFailure(f"unexpected exit code {returncode}")
     if (returncode == 0) != (total == 0 and listed == 0):
@@ -130,13 +158,13 @@ def render_summary(component: str, kind: str, result: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("kind", choices=("pip-audit", "npm-audit"))
     parser.add_argument("--component", required=True)
     parser.add_argument("--path")
     parser.add_argument("--timeout", type=int, default=300)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         result = run_scan(args.kind, args.component, args.timeout, args.path)
     except ScanFailure as exc:

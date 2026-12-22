@@ -26,6 +26,26 @@ class DependencyReportTests(unittest.TestCase):
         with self.assertRaises(ScanFailure):
             classify_pip_audit(1, "not-json", "")
 
+    def test_pip_malformed_dependency_entry_is_fatal(self) -> None:
+        with self.assertRaises(ScanFailure):
+            classify_pip_audit(0, json.dumps({"dependencies": ["fastapi"]}), "")
+
+    def test_pip_malformed_vulnerability_entry_is_fatal(self) -> None:
+        output = {"dependencies": [{"name": "x", "version": "1", "vulns": ["PYSEC-1"]}]}
+        with self.assertRaises(ScanFailure):
+            classify_pip_audit(1, json.dumps(output), "")
+
+    def test_pip_skipped_dependency_is_accepted(self) -> None:
+        output = {"dependencies": [{"name": "local-package", "skip_reason": "Dependency not found on PyPI"}]}
+        result = classify_pip_audit(0, json.dumps(output), "")
+        self.assertEqual(result["status"], "clean")
+        self.assertEqual(result["dependencies"], 1)
+
+    def test_pip_malformed_skip_entry_is_fatal(self) -> None:
+        output = {"dependencies": [{"name": "local-package", "skip_reason": ""}]}
+        with self.assertRaises(ScanFailure):
+            classify_pip_audit(0, json.dumps(output), "")
+
     def test_pip_unexpected_exit(self) -> None:
         with self.assertRaises(ScanFailure):
             classify_pip_audit(3, json.dumps({"dependencies": []}), "")
@@ -57,13 +77,23 @@ class DependencyReportTests(unittest.TestCase):
         with self.assertRaises(ScanFailure):
             classify_npm_audit(1, "not-json", "")
 
+    def test_npm_malformed_vulnerability_entry_is_fatal(self) -> None:
+        output = {"metadata": {"vulnerabilities": {"total": 1, "critical": 1}}, "vulnerabilities": {"next": "critical"}}
+        with self.assertRaises(ScanFailure):
+            classify_npm_audit(1, json.dumps(output), "")
+
+    def test_npm_inconsistent_counts_are_fatal(self) -> None:
+        output = {"metadata": {"vulnerabilities": {"total": 2, "critical": 1}}, "vulnerabilities": {"next": {"severity": "critical"}}}
+        with self.assertRaises(ScanFailure):
+            classify_npm_audit(1, json.dumps(output), "")
+
     def test_npm_timeout(self) -> None:
         with self.assertRaisesRegex(ScanFailure, "timeout"):
             classify_npm_audit(124, "", "")
 
     def test_entry_point_scanner_not_installed(self) -> None:
-        with patch.object(dependency_report.shutil, "which", return_value=None), redirect_stderr(io.StringIO()), patch.object(dependency_report.sys, "argv", ["dependency_report.py", "pip-audit", "--component", "ci-tooling"]):
-            self.assertEqual(dependency_report.main(), 2)
+        with patch.object(dependency_report.shutil, "which", return_value=None), redirect_stderr(io.StringIO()):
+            self.assertEqual(dependency_report.main(["pip-audit", "--component", "ci-tooling"]), 2)
 
 
 if __name__ == "__main__":
