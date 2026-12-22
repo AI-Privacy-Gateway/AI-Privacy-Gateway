@@ -1799,7 +1799,7 @@ cd local-backend
 
 Tests that need the real gliner2 model are skipped when it is not installed.
 
-Extension: `cd extension && npm test` (mocked `chrome.*` and CDP, the real service worker). Dashboard: `cd dashboard && npx tsc --noEmit && npm run build`. Website: `cd website && npx tsc --noEmit && npm run build`. Cloud: `cd cloud-backend && pytest` (PostgreSQL tests run when `TEST_POSTGRES_URL` is set). Run everything at once with `scripts/run_all_tests.sh`. GitHub Actions runs these suites and additional security/integration checks; see [CI/CD](#cicd) and the [developer CI guide](docs/ci/developer-ci-guide.md).
+Extension: `cd extension && npm test` (mocked `chrome.*` and CDP, the real service worker). Dashboard: `cd dashboard && npx tsc --noEmit && npm run build`. Website: `cd website && npx tsc --noEmit && npm run build`. Cloud: `cd cloud-backend && pytest` (PostgreSQL tests run when `TEST_POSTGRES_URL` is set). Run everything at once with `scripts/run_all_tests.sh`. GitHub Actions runs these suites and additional security/integration checks; see [CI/CD](#cicd) and the [CI guide](docs/ci/README.md).
 
 Areas covered: merge/masking/vault invariants, Tier 1 and Tier 2, the detection pipeline, the evaluation harness and
 frozen hold-out hash, the API, security (token, origin, pinned extension ID), multimodal files, cloud sync and audit events.
@@ -1814,45 +1814,21 @@ F7 supplies the campaign runner and corpus; it never fabricates a clean run.
 
 ## CI/CD
 
-GitHub Actions runs two primary workflows plus the existing testing gate. The full implementation history lives in [`docs/ci/`](docs/ci/README.md); this section is the operational summary.
+GitHub Actions runs Fast CI, Integration CI, and a non-required Testing gate. The [CI guide](docs/ci/README.md) is the single reference for jobs, local reproduction, troubleshooting, security policy, branch protection, and current status.
 
-| Workflow | Triggers | Mandatory upstream jobs | Aggregate check |
-|---|---|---|---|
-| Fast CI (`.github/workflows/ci.yml`) | PR/push to `development`, `testing`, `main`; manual dispatch | `code-quality`, `secret-scanning`, `local-backend`, `cloud-backend`, `extension`, `dashboard`, `website` | `required-checks` |
-| Integration CI (`.github/workflows/integration.yml`) | Push to `development`, `testing`, `main`; PR to `testing`, `main`; manual dispatch | `local-integration`, `cloud-integration`, `local-container`, `cloud-container` | `integration-required` |
-| Testing gate (`.github/workflows/testing-gate.yml`) | PR to `testing`, `main`; manual dispatch | `evals and red-team gate` (not a validated Deep Testing gate) | None |
+| Workflow | Triggers | Required aggregate check |
+|---|---|---|
+| Fast CI (`.github/workflows/ci.yml`) | PR/push to `development`, `testing`, `main`; manual dispatch | `required-checks` |
+| Integration CI (`.github/workflows/integration.yml`) | Push to `development`, `testing`, `main`; PR to `testing`, `main`; manual dispatch | `integration-required` |
+| Testing gate (`.github/workflows/testing-gate.yml`) | PR to `testing`, `main`; manual dispatch | None (placeholder, not required) |
 
-Both required workflows use read-only permissions, ref-scoped concurrency with cancellation, job timeouts, and fail-closed aggregate gates: missing, skipped, cancelled, failed, malformed, or unexpected upstream results fail the aggregate check. PRs to `development` run Fast CI only; Integration CI intentionally runs on pushes to `development` and PRs to `testing`/`main`.
+PRs to `development` run Fast CI only. Both required workflows use read-only permissions, ref-scoped concurrency with cancellation, job timeouts, and fail-closed aggregate gates: missing, skipped, cancelled, failed, or malformed upstream results fail.
 
-### What runs where
+**Security and quality:** tests, lint/typecheck/build, workflow validation, integration/container checks, and unapproved Gitleaks findings are blocking. Valid findings from `pip-audit`, `npm audit`, Bandit, Hadolint, Trivy, Ruff format, and mypy are report-only, but any scanner/install/checksum/database/network failure is blocking. Report-only is not a waiver. Known findings and the dated enforcement plan (2027-01-15 for new Critical/High dependency/container findings with fixes; 2027-02-15 for Bandit/Hadolint) are in the [security policy](docs/ci/README.md#security-and-quality-policy).
 
-- **Fast CI** runs local-backend pytest (including shared `packages/dlp_core`), cloud-backend pytest without PostgreSQL, extension tests/lint, dashboard typecheck/build, website typecheck/lint/build, code quality, and full-history secret scanning. Each component job also audits its resolved dependencies after dependency installation.
-- **Code quality** runs Actionlint, blocking Ruff correctness checks, report-only Ruff format/mypy baselines, CI-tooling dependency audit, Bandit, and Hadolint reporting, plus regression tests for the report classifiers.
-- **Secret scanning** runs checksum-verified Gitleaks 8.30.1 over complete fetched history and merge-parent diffs with `--redact`; temporary raw reports are validated, summarized without matched values/snippets, and removed. Allowlists are exact AND-scoped rule/path/commit entries for reviewed historical false positives, plus bounded exact-file rule allowlists for reviewed synthetic evaluation fixtures.
-- **Integration CI** adds PostgreSQL 16-backed cloud tests with exact `test_postgres_end_to_end` JUnit verification, fresh/repeated Alembic migration and schema-vs-model checks, local/cloud API `/health` readiness smoke tests, Docker image builds/inspection for both backends, checksum-verified Trivy 0.77.0 scans of the exact built images, and local/cloud container runtime health checks.
-- **Third-party actions** are pinned to full commit SHAs (with version comments); `.github/dependabot.yml` sends weekly update PRs for GitHub Actions, pip requirements/manifests, and npm lockfiles. Downloaded standalone tools (Actionlint, Gitleaks, Hadolint, Trivy) are version-pinned and verified against their release checksum files; Python quality/scanner tools are directly pinned in `.github/requirements-ci.txt`.
+**Branch protection:** not active; remote and inherited rules are unknown. Proposed required checks are `required-checks` on all three branches plus `integration-required` on `testing` and `main`. See [Branch protection](docs/ci/README.md#branch-protection).
 
-### Security and quality policy
-
-**Blocking:** workflow validation, Ruff correctness lint, pytest, npm test/lint/typecheck/build, PostgreSQL/JUnit/migration/API/container checks, aggregate gates, unapproved Gitleaks findings, and any scanner installation, checksum, advisory/database, timeout, malformed-output, missing-image, or result-classification failure.
-
-**Report-only at present:** valid findings from pip-audit, npm audit, Bandit, Hadolint, Trivy, Ruff format, and mypy. Report-only never means a finding is approved or remediated, and an incomplete scan always fails the job. Known findings and the dated enforcement follow-up (new Critical/High findings with fixes blocked from 2027-01-15 for dependency and container scans; Bandit/Hadolint follow-up from 2027-02-15) are tracked in [`docs/ci/05d-security-triage-and-enforcement-policy.md`](docs/ci/05d-security-triage-and-enforcement-policy.md).
-
-### Hosted validation and branch protection
-
-Hosted workflow-status validation passed at source `e6d7a2f` (Fast CI #16, Integration CI #4, Testing gate #4); later Fast CI #18 also passed the website job and `required-checks` on `1f4d359`. Raw hosted logs returned HTTP 403, so exact test counts, scanner summaries, cache hits, and printed image IDs were not independently verified; successful checks are revision-specific and do not prove branch protection is active. Later changes on this branch — narrowed test markers, the synthetic-eval Gitleaks allowlist, Node 24, expanded Dependabot coverage, and CI-script hardening — were locally validated only until a fresh hosted run is recorded.
-
-Proposed branch protection (not yet activated; see the [developer guide](docs/ci/developer-ci-guide.md#branch-protection-proposal) and [runbook](docs/ci/ci-troubleshooting-runbook.md#branch-protection-activation-and-rollback)):
-
-| Branch | Required aggregate checks |
-|---|---|
-| `development` | `required-checks` |
-| `testing` | `required-checks`, `integration-required` |
-| `main` | `required-checks`, `integration-required` |
-
-The website production build failed in Fast CI #15/#17 and passed in #16/#18 without website source changes; the hosted root cause remains unresolved. A local Turbopack `next/font/google` resolution error was reproduced while webpack succeeded diagnostically, but this does not prove the hosted cause. No website or workflow workaround was added.
-
-Local container images use CPU-only Torch; production GPU support, representative existing-data migration safety, external testing activation (contract in [`docs/ci/08-external-testing-integration-contract.md`](docs/ci/08-external-testing-integration-contract.md)), security remediation, and branch-protection activation remain separate pending work. See the [developer CI guide](docs/ci/developer-ci-guide.md) for local reproduction and the [troubleshooting runbook](docs/ci/ci-troubleshooting-runbook.md#branch-protection-activation-and-rollback) for failure procedures.
+**Current limits:** hosted validation passed at `e6d7a2f` and later Fast CI #18 at `1f4d359`, but raw logs were inaccessible and later branch changes still need a fresh hosted run. The website production-build flake (#15/#17 failed, #16/#18 passed) is unresolved. Local containers use CPU-only Torch; production GPU support, existing-data migration safety, external testing activation, security remediation, and branch-protection activation remain pending. See [Current status and limits](docs/ci/README.md#current-status-and-limits).
 
 ---
 
