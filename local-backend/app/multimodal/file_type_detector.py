@@ -32,7 +32,7 @@ def detect_file_type(file_path: str) -> str:
     ext = Path(file_path).suffix.lower()
     try:
         with open(file_path, "rb") as f:
-            header = f.read(8)
+            header = f.read(12)
     except OSError:
         return "unknown"
 
@@ -43,7 +43,7 @@ def detect_file_type(file_path: str) -> str:
     if header.startswith(_OLE):
         return "unknown"
     if (header.startswith(b"\x89PNG\r\n\x1a\n") or header.startswith(b"\xff\xd8\xff")
-            or header.startswith((b"GIF8", b"BM")) or (header.startswith(b"RIFF") and ext == ".webp")
+            or header.startswith((b"GIF8", b"BM")) or (header.startswith(b"RIFF") and header[8:12] == b"WEBP")
             or header[:4] in (b"II*\x00", b"MM\x00*")):
         return "image"
 

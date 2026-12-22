@@ -15,6 +15,7 @@ import zipfile
 from docx import Document
 
 from app.multimodal.docx_utils import ALT_ATTRS, iter_alt_elements, iter_paragraphs, paragraph_runs
+from app.multimodal.ocr import ocr_enabled
 from app.multimodal.ooxml import package_blockers
 from dlp_core.segments import Segment, SegmentMaskResult, apply_edits_to_runs
 
@@ -73,7 +74,36 @@ def _table_headers(doc) -> dict:
 class WordHandler:
     file_type = "word"
 
+    def __init__(self) -> None:
+        self._inspected: set[str] = set()      # picture parts this file's masking pass inspected (F3)
+
     def extract(self, path: str) -> Extraction:
+        ext = self._extract_text(path)
+        if ext.uninspected and ocr_enabled():
+            # F3: pictures go through the same raster path as a standalone image. Any picture that
+            # cannot be inspected keeps the pre-F3 handling under DLP_IMAGE_POLICY.
+            from app.multimodal.ooxml_images import inspect_media
+            media = inspect_media(path, "word/media/")
+            self._inspected = set(media.raster)
+            ext.segments.extend(media.segments)
+            ext.warnings = [w for w in ext.warnings if w != "images_not_inspected"] + media.warnings
+            ext.uninspected = not media.all_inspected
+            ext.state = {"media": media}
+        return ext
+
+    def extract_for_verify(self, path: str) -> Extraction:
+        """Re-read the MASKED output: text as usual, plus every picture this file redacted,
+        OCR'd again with all verification views (pictures left uninspected stay under the policy)."""
+        ext = self._extract_text(path)
+        if self._inspected and ocr_enabled():
+            from app.multimodal.ooxml_images import inspect_media
+            media = inspect_media(path, "word/media/", verify=True, only=self._inspected)
+            ext.segments.extend(media.segments)
+            ext.blockers = sorted(set(ext.blockers) | set(media.blockers))
+            ext.state = {"ocr_scanned_pages": sorted(self._inspected), "ocr_verification": media.verification}
+        return ext
+
+    def _extract_text(self, path: str) -> Extraction:
         blockers, warnings, media = _inspect_package(path)
         more_b, more_w = package_blockers(path, "word")
         blockers = sorted(set(blockers) | set(more_b))
@@ -123,4 +153,8 @@ class WordHandler:
             except Exception:  # noqa: BLE001
                 pass
         doc.save(out)
+        media = (extraction.state or {}).get("media") if isinstance(extraction.state, dict) else None
+        if media is not None and media.raster:
+            from app.multimodal.ooxml_images import rewrite_media
+            return rewrite_media(src, out, media, result)
         return []

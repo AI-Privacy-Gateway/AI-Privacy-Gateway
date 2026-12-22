@@ -224,3 +224,151 @@ def test_parts_policy_env_defaults_to_block(monkeypatch):
     assert ooxml.parts_policy() == "block"
     monkeypatch.setenv("DLP_OOXML_PARTS", "nonsense")
     assert ooxml.parts_policy() == "block"
+
+
+# --- F3: pictures inside Word and Excel go through the raster path when OCR is on -------------
+
+try:
+    import cv2 as _cv2  # noqa: F401
+    import numpy as _np  # noqa: F401
+    from PIL import Image as _PIL  # noqa: F401
+    _HAVE_OCR_EXTRA = True
+except ImportError:
+    _HAVE_OCR_EXTRA = False
+
+needs_ocr_extra = pytest.mark.skipif(not _HAVE_OCR_EXTRA, reason="OCR extra not installed")
+
+
+class _NoFaces:
+    def detect_array(self, image, page=0):
+        return []
+
+
+@pytest.fixture
+def ocr_on(monkeypatch):
+    from app.multimodal import ocr
+    from app.multimodal.ocr import raster
+    from app.multimodal.visual.codes import CodeDetector
+    from app.multimodal.visual.signatures import CueSignatureDetector
+    from test_ocr_pdf import PixelEngine
+    monkeypatch.setattr(ocr, "OCR_ENABLED", True)
+    monkeypatch.setattr(raster, "visual_detectors", lambda: (_NoFaces(), CodeDetector(), CueSignatureDetector()))
+    ocr.set_engine(PixelEngine())
+    yield ocr
+    ocr.set_engine(None)
+
+
+def _form_picture(words=None) -> bytes:
+    from test_ocr_pdf import FORM, _scan_png
+    return _scan_png(FORM if words is None else words)
+
+
+def _docx_with_picture(tmp_path, picture: bytes, name="pic.docx"):
+    d = Document()
+    d.add_paragraph("Receipt attached.")
+    img = tmp_path / "pic.png"
+    img.write_bytes(picture)
+    d.add_picture(str(img))
+    src = tmp_path / name
+    d.save(src)
+    return src
+
+
+def _media(path, folder="word/media/") -> dict[str, bytes]:
+    with zipfile.ZipFile(path) as z:
+        return {n: z.read(n) for n in z.namelist() if n.startswith(folder)}
+
+
+@needs_ocr_extra
+def test_docx_picture_is_ocred_masked_and_verified(tmp_path, ocr_on, image_policy):
+    src = _docx_with_picture(tmp_path, _form_picture())
+    r = _run(src, tmp_path / "o.docx")
+    assert r["success"], r
+    assert r["replacements_made"] >= 2                                   # card + email in the picture
+    assert "images_not_inspected" not in r["warnings"] and "ocr_applied" in r["warnings"]
+    before, after = _media(src), _media(tmp_path / "o.docx")
+    assert before.keys() == after.keys() and all(before[n] != after[n] for n in before)
+
+
+@needs_ocr_extra
+def test_docx_picture_with_a_blind_verifier_is_not_released(tmp_path, ocr_on):
+    from test_ocr_pdf import BlindEngine, PixelEngine
+    ocr_on.set_engine(PixelEngine(), verify_engines=[BlindEngine()])
+    r = _run(_docx_with_picture(tmp_path, _form_picture()), tmp_path / "o.docx")
+    assert not r["success"] and r["error"] == "residual_leak"
+
+
+@needs_ocr_extra
+def test_docx_picture_without_findings_is_left_byte_identical(tmp_path, ocr_on):
+    src = _docx_with_picture(tmp_path, _form_picture([("Please", .05, .40, .15, .46), ("review", .16, .40, .27, .46)]))
+    r = _run(src, tmp_path / "o.docx")
+    assert r["success"], r
+    assert _media(src) == _media(tmp_path / "o.docx")
+
+
+@needs_ocr_extra
+def test_block_policy_still_blocks_documents_with_pictures(tmp_path, ocr_on, image_policy):
+    image_policy("block")
+    r = _run(_docx_with_picture(tmp_path, _form_picture()), tmp_path / "o.docx")
+    assert not r["success"] and "images_present" in r["blockers"]
+
+
+@needs_ocr_extra
+def test_docx_picture_that_cannot_be_inspected_follows_the_policy(tmp_path, ocr_on, image_policy):
+    src = _docx_with_picture(tmp_path, PNG)
+    _rewrite(src, {n: b"GIF89a\x01\x00\x01\x00\x00\x00\x00;" for n in _media(src)})
+    r = _run(src, tmp_path / "o.docx")
+    assert r["success"] and "images_not_inspected" in r["warnings"]                 # default: warn
+    image_policy("block")
+    assert "images_present" in _run(src, tmp_path / "o2.docx")["blockers"]
+
+
+@needs_ocr_extra
+def test_docx_pictures_fall_back_to_the_policy_without_an_ocr_engine(tmp_path, ocr_on, monkeypatch):
+    def unavailable():
+        raise ocr_on.OcrUnavailable("tesseract_not_installed")
+    monkeypatch.setattr(ocr_on, "get_engine", unavailable)
+    r = _run(_docx_with_picture(tmp_path, _form_picture()), tmp_path / "o.docx")
+    assert r["success"] and "images_not_inspected" in r["warnings"], r            # default policy: warn
+
+
+@needs_ocr_extra
+def test_docx_pictures_fall_back_to_the_policy_without_visual_detectors(tmp_path, ocr_on, monkeypatch):
+    from app.multimodal.ocr import raster
+    monkeypatch.setattr(raster, "visual_detectors", lambda: (_ for _ in ()).throw(ImportError("no opencv")))
+    r = _run(_docx_with_picture(tmp_path, _form_picture()), tmp_path / "o.docx")
+    assert r["success"] and "images_not_inspected" in r["warnings"], r
+
+
+def _xlsx_with_picture(tmp_path, picture: bytes):
+    from openpyxl.drawing.image import Image as XlImage
+    wb = Workbook()
+    wb.active["A1"] = "Totals"
+    img = tmp_path / "p.png"
+    img.write_bytes(picture)
+    wb.active.add_image(XlImage(str(img)), "C3")
+    src = tmp_path / "w.xlsx"
+    wb.save(src)
+    return src
+
+
+@needs_ocr_extra
+def test_xlsx_pictures_are_ocred_and_redacted_when_openpyxl_keeps_them(tmp_path, ocr_on):
+    # openpyxl keeps pictures only when Pillow is installed (part of the OCR extra).
+    src = _xlsx_with_picture(tmp_path, _form_picture())
+    r = _run(src, tmp_path / "o.xlsx")
+    assert r["success"], r
+    assert r["replacements_made"] >= 2 and "images_not_inspected" not in r["warnings"]
+    before, after = list(_media(src, "xl/media/").values()), list(_media(tmp_path / "o.xlsx", "xl/media/").values())
+    assert len(before) == len(after) == 1 and before != after
+
+
+@needs_ocr_extra
+def test_xlsx_pictures_without_ocr_keep_the_pre_f3_policy(tmp_path, image_policy, monkeypatch):
+    from app.multimodal import ocr
+    monkeypatch.setattr(ocr, "OCR_ENABLED", False)
+    src = _xlsx_with_picture(tmp_path, _form_picture())
+    r = _run(src, tmp_path / "o.xlsx")
+    assert r["success"] and "images_not_inspected" in r["warnings"]
+    image_policy("block")
+    assert "images_present" in _run(src, tmp_path / "o2.xlsx")["blockers"]

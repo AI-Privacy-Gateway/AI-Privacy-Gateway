@@ -184,8 +184,8 @@ What is **not** covered, and how it is surfaced:
 
 | Not covered | What happens |
 |---|---|
-| **Photos, faces, ID-card portraits, logos**, other ink taller than 48 pt | Not inspected. Counted as graphics, left on the page; every OCR'd result carries `visual_pii_not_inspected`. `DLP_IMAGE_POLICY=block` refuses documents with images altogether. Visual detectors are a later F3 task. |
-| **Signatures, handwriting, stamps** | Not *recognised* (Tesseract does not read handwriting). If they are text-sized they are text-like ink no word explains: blacked out, or the page is refused when they are a large share. A large signature or stamp (> 48 pt tall) is a graphic: not inspected, as above. |
+| **Photos, faces, ID-card portraits, logos**, other ink taller than 48 pt | Faces are detected (YuNet) and painted over; QR codes and barcodes are decoded, their payloads masked like text, and undecodable codes painted over (see docs/f3-multimodal.md). Logos and other graphics are counted, not judged. Without the visual detectors (no OpenCV or face model) the result carries `visual_pii_not_inspected`. `DLP_IMAGE_POLICY=block` refuses documents with images altogether. |
+| **Signatures, handwriting, stamps** | Not *recognised* (Tesseract does not read handwriting). A signature next to a cue word ("Signature", "التوقيع", ...) is detected and painted over (docs/f3-multimodal.md). If they are text-sized they are text-like ink no word explains: blacked out, or the page is refused when they are a large share. A large signature or stamp (> 48 pt tall) is a graphic: not inspected, as above. |
 | **QR codes, barcodes** | Not decoded. A dense code is usually a graphic (not inspected); a small one may be blacked out as unexplained ink. |
 | **Low-contrast text** (lighter than grey 160: pencil, faded fax, coloured text on coloured backgrounds) | Not ink to the coverage check. If OCR reads it, it is detected as usual; if OCR also misses it, it is not caught. |
 | **Text touching a large graphic** (inside table borders that join into one shape, over a photo) | Merged into the graphic and not judged by the coverage check; only what OCR reads there is checked. |
@@ -229,8 +229,9 @@ only (60 files; the screenshot categories are images, not PDFs), run through
   (no mlock); a crash dump of the gateway or of Tesseract would contain it; the redacted output is
   written where the caller asks. Outside F3: `/process_file` spools the uploaded original to a
   `NamedTemporaryFile` (mode 0600) and deletes it, and the output, when the request ends.
-- Faces, signatures, QR codes and barcodes on scanned pages are not inspected yet; results carry
-  `visual_pii_not_inspected` until the visual detectors land.
+- Faces, signatures (cue-anchored), QR codes and barcodes on scanned pages are handled by the
+  visual detectors added with the image path (docs/f3-multimodal.md); without OpenCV or the face
+  model results still carry `visual_pii_not_inspected`.
 
 ## Alternatives considered
 
