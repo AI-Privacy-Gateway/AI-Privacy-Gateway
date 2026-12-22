@@ -87,7 +87,7 @@ class StaticSecurityReportTests(unittest.TestCase):
     def test_report_entry_point_fails_on_scanner_failure(self) -> None:
         with patch.object(static_security_report, "run_bandit", side_effect=ScanFailure("scanner crashed")):
             with redirect_stderr(io.StringIO()):
-                self.assertEqual(static_security_report.main(), 2)
+                self.assertEqual(static_security_report.main([]), 2)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Sequence
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -162,11 +164,18 @@ def run_bandit(timeout: int) -> dict[str, Any]:
     return classify_bandit(result.returncode, result.stdout, result.stderr)
 
 
+def _bandit_version() -> str:
+    try:
+        return version("bandit")
+    except PackageNotFoundError:
+        return "unknown"
+
+
 def render_summary(result: dict[str, Any]) -> str:
     lines = [
         "## Python static security — Bandit baseline",
         "",
-        "- Scanner: `bandit==1.9.4`",
+        f"- Scanner: `bandit=={_bandit_version()}`",
         f"- Result: **{result['status']}**",
         f"- Files scanned: {result['files_scanned']}",
         f"- Findings: {result['finding_count']}",
@@ -189,12 +198,12 @@ def render_summary(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--timeout", type=int, default=300)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         result = run_bandit(args.timeout)
     except ScanFailure as exc:

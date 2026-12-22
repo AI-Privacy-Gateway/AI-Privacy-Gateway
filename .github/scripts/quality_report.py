@@ -90,13 +90,17 @@ def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def _tracked_python_files() -> int:
-    result = subprocess.run(
-        ["git", "ls-files", "--", "*.py"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "--", "*.py"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ToolFailure("Could not enumerate tracked Python files for Ruff format") from exc
     if result.returncode != 0:
         raise ToolFailure("Could not enumerate tracked Python files for Ruff format")
     return sum(
