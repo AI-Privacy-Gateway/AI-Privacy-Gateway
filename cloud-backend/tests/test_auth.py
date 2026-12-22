@@ -1,5 +1,7 @@
 import pytest
 
+pytestmark = pytest.mark.security
+
 from conftest import KEY_A, sha256
 
 # Every non-health route, with a valid-looking body where one is needed.

@@ -1799,7 +1799,7 @@ cd local-backend
 
 Tests that need the real gliner2 model are skipped when it is not installed.
 
-Extension: `cd extension && npm test` (mocked `chrome.*` and CDP, the real service worker). Dashboard: `cd dashboard && npx tsc --noEmit && npm run build`. Website: `cd website && npx tsc --noEmit && npm run build`. Cloud: `cd cloud-backend && pytest` (PostgreSQL tests run when `TEST_POSTGRES_URL` is set). Run everything at once with `scripts/run_all_tests.sh`; there is no CI yet, so these are local-only.
+Extension: `cd extension && npm test` (mocked `chrome.*` and CDP, the real service worker). Dashboard: `cd dashboard && npx tsc --noEmit && npm run build`. Website: `cd website && npx tsc --noEmit && npm run build`. Cloud: `cd cloud-backend && pytest` (PostgreSQL tests run when `TEST_POSTGRES_URL` is set). Run everything at once with `scripts/run_all_tests.sh`. GitHub Actions runs these suites and additional security/integration checks; see [CI/CD](#cicd) and the [CI guide](docs/ci/README.md).
 
 Areas covered: merge/masking/vault invariants, Tier 1 and Tier 2, the detection pipeline, the evaluation harness and
 frozen hold-out hash, the API, security (token, origin, pinned extension ID), multimodal files, cloud sync and audit events.
@@ -1809,6 +1809,26 @@ whenever a feature adds a log field. The red-team command used by the testing ga
 (`python -m dlp_core.eval.redteam --fail-above 0.0`) prints an explicit skip and writes no report until
 F7 supplies the campaign runner and corpus; it never fabricates a clean run.
 `pytest.ini` in each backend collects the whole suite (`local-backend` covers `tests/` and `../packages/dlp_core/`; `packages/dlp_core/pytest.ini` collects the package when run from its own directory); per-file counts are not listed here because they drift.
+
+---
+
+## CI/CD
+
+GitHub Actions runs Fast CI, Integration CI, and a non-required Testing gate. The [CI guide](docs/ci/README.md) is the single reference for jobs, local reproduction, troubleshooting, security policy, branch protection, and current status.
+
+| Workflow | Triggers | Required aggregate check |
+|---|---|---|
+| Fast CI (`.github/workflows/ci.yml`) | PR/push to `development`, `testing`, `main`; merge queue; manual dispatch | `required-checks` |
+| Integration CI (`.github/workflows/integration.yml`) | Push to `development`, `testing`, `main`; PR to `testing`, `main`; merge queue; manual dispatch | `integration-required` |
+| Testing gate (`.github/workflows/testing-gate.yml`) | PR to `testing`, `main`; manual dispatch | None (placeholder, not required) |
+
+PRs to `development` run Fast CI only. Queued entries in the active `development` merge queue run Fast CI and Integration CI through their `merge_group` triggers. Both required workflows use read-only permissions, ref-scoped concurrency with cancellation, job timeouts, and fail-closed aggregate gates: missing, skipped, cancelled, failed, or malformed upstream results fail.
+
+**Security and quality:** tests, lint/typecheck/build, workflow validation, integration/container checks, and unapproved Gitleaks findings are blocking. Valid findings from `pip-audit`, `npm audit`, Bandit, Hadolint, Trivy, Ruff format, and mypy are report-only, but any scanner/install/checksum/database/network failure is blocking. Report-only is not a waiver. Known findings and the dated enforcement plan (2027-01-15 for new Critical/High dependency/container findings with fixes; 2027-02-15 for Bandit/Hadolint) are in the [security policy](docs/ci/README.md#security-and-quality-policy).
+
+**Branch protection:** the repository ruleset `development` is active: 1 approval, code-owner review, last-push approval, review-thread resolution, linear history, no force-push/deletion, `code_quality` errors, Copilot review, and a rebase merge queue. No required status checks are configured yet, so add `required-checks` (and `integration-required` on `testing`/`main`) there; no repository ruleset currently covers `testing` or `main`. Inherited organization rulesets and `.github/CODEOWNERS` placeholders still need owner action. See [Branch protection](docs/ci/README.md#branch-protection).
+
+**Current limits:** hosted Fast CI passed all eight jobs, including `required-checks`, on `2f148d8` (run `50934858622`, 2026-12-22) and failed the website build on `63ee9de` (run `50940092815`); earlier validation passed at `e6d7a2f` and `1f4d359`, while Integration CI last passed on `1166d0d` and later branch changes still need a fresh hosted run. Raw hosted logs were inaccessible. Website fonts are now self-hosted with `next/font/local` to remove the build-time Google Fonts network dependency behind the intermittent website build failures (hosted revalidation pending). Local containers use CPU-only Torch; production GPU support, existing-data migration safety, external testing activation, security remediation, and enforcement of required status checks remain pending. See [Current status and limits](docs/ci/README.md#current-status-and-limits).
 
 ---
 
@@ -1894,7 +1914,7 @@ AI_Privacy_Gateway/
 │   ├── app/api/                 # policy/audit/tenant/admin + opt-in copilot/insights routers
 │   └── alembic/                 # Schema migrations (tenant-scoped, indexed by org_id)
 ├── dashboard/                   # Admin dashboard: activity, policies + history, devices, detection settings, admin log
-├── docs/                        # ADRs and the observability naming guide
+├── docs/                        # ADRs, observability naming guide, and CI documentation
 ├── infra/                       # Collector/Prometheus/Grafana compose stack (F8 scaffold)
 ├── scripts/                     # fetch_model.py (pinned model manifest), dev setup, run_all_tests.sh
 └── website/                     # Next.js marketing site

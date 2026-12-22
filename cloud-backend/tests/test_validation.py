@@ -1,4 +1,5 @@
 import pytest
+
 from app.defaults import CANONICAL_DEFAULT_POLICIES
 
 

@@ -12,9 +12,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 _CLOUD_REQUIREMENTS = Path(__file__).resolve().parents[1] / "requirements.txt"
 
 
+@pytest.mark.contract
 def test_cloud_requirements_do_not_install_a_model_runtime():
     # Ignore comments: the file may explain that no model runtime is installed.
     requirements = [
@@ -28,6 +31,7 @@ def test_cloud_requirements_do_not_install_a_model_runtime():
         )
 
 
+@pytest.mark.contract
 def test_policy_imports_without_torch(tmp_path):
     code = """
 import importlib.abc

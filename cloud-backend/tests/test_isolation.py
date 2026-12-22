@@ -1,5 +1,9 @@
 """One organization must never see or change another's data."""
 
+import pytest
+
+pytestmark = pytest.mark.security
+
 
 from app.defaults import CANONICAL_DEFAULT_POLICIES
 
