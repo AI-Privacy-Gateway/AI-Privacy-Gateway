@@ -28,6 +28,10 @@ class ScanFailure(RuntimeError):
     """A container scan did not produce a trustworthy result."""
 
 
+def scanner_version(env_name: str, default: str) -> str:
+    return os.environ.get(env_name) or default
+
+
 def classify_trivy_failure(
     stdout: str, stderr: str, returncode: int, malformed_message: str,
 ) -> ScanFailure:
@@ -225,7 +229,7 @@ def render_hadolint_summary(result: dict[str, Any]) -> str:
     severities = Counter(str(item["level"]) for item in findings)
     rules = Counter(str(item["code"]) for item in findings)
     files = Counter(str(item["file"]) for item in findings)
-    lines = ["## Dockerfile static security — Hadolint baseline", "", "- Scanner: `hadolint==2.16.1`", f"- Result: **{result['status']}**", f"- Findings: {len(findings)}", "", "| Dockerfile | Findings |", "| --- | ---: |"]
+    lines = ["## Dockerfile static security — Hadolint baseline", "", f"- Scanner: `hadolint=={scanner_version('HADOLINT_VERSION', '2.16.1')}`", f"- Result: **{result['status']}**", f"- Findings: {len(findings)}", "", "| Dockerfile | Findings |", "| --- | ---: |"]
     for target in HADOLINT_TARGETS:
         lines.append(f"| `{target}` | {files.get(target, files.get('./' + target, 0))} |")
     lines.extend(["", "| Severity | Count |", "| --- | ---: |"])
@@ -240,7 +244,7 @@ def render_hadolint_summary(result: dict[str, Any]) -> str:
 
 def render_trivy_summary(image: str, result: dict[str, Any]) -> str:
     findings = result["findings"]
-    lines = [f"## Container vulnerabilities — `{image}`", "", "- Scanner: `trivy==0.77.0`", f"- Image ID: `{result['image_id']}`", f"- Result: **{result['status']}**", f"- Vulnerability findings: {len(findings)}", f"- Unique advisories: {result['unique_advisories']}", f"- Unique affected package tuples: {result['unique_packages']}", f"- Findings with fixed versions: {result['fixed_count']}", f"- Findings without fixed versions: {result['unfixed_count']}", "", "| Severity | Count |", "| --- | ---: |"]
+    lines = [f"## Container vulnerabilities — `{image}`", "", f"- Scanner: `trivy=={scanner_version('TRIVY_VERSION', '0.77.0')}`", f"- Image ID: `{result['image_id']}`", f"- Result: **{result['status']}**", f"- Vulnerability findings: {len(findings)}", f"- Unique advisories: {result['unique_advisories']}", f"- Unique affected package tuples: {result['unique_packages']}", f"- Findings with fixed versions: {result['fixed_count']}", f"- Findings without fixed versions: {result['unfixed_count']}", "", "| Severity | Count |", "| --- | ---: |"]
     for severity in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"):
         lines.append(f"| {severity} | {result['severities'].get(severity, 0)} |")
     lines.extend(["", "| Ecosystem | Findings |", "| --- | ---: |"])

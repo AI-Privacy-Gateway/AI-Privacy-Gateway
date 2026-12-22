@@ -19,6 +19,16 @@ class ContainerSecurityReportTests(unittest.TestCase):
         self.assertEqual(result["status"], "findings")
         self.assertEqual(len(result["findings"]), 1)
 
+    def test_hadolint_summary_uses_configured_version(self):
+        result = report.classify_hadolint(0, "[]", "")
+        with patch.dict("os.environ", {"HADOLINT_VERSION": "9.9.9"}):
+            self.assertIn("hadolint==9.9.9", report.render_hadolint_summary(result))
+
+    def test_trivy_summary_uses_configured_version(self):
+        result = report.classify_trivy_json({"SchemaVersion": 2, "Results": []}, 0)
+        with patch.dict("os.environ", {"TRIVY_VERSION": "8.8.8"}):
+            self.assertIn("trivy==8.8.8", report.render_trivy_summary("example:test", result))
+
     def test_hadolint_malformed_json(self):
         with self.assertRaises(report.ScanFailure):
             report.classify_hadolint(0, "not-json", "")
