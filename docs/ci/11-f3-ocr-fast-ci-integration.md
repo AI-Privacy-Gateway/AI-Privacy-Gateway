@@ -105,7 +105,7 @@ The `Run tests` step in `local-backend` executes from the `local-backend` workin
 python -m pytest -q --strict-markers -m "not postgres and not ocr_native" --junitxml=local-backend-results.xml
 ```
 
-The step captures pytest's exit status, writes `exit_code` to `$GITHUB_OUTPUT`, and re-exits with the same status so a test failure still fails the job. The new verification step runs with `if: always()` and receives the JUnit path, exit status, and summary path through environment variables. A following `if: always()` step uploads both `local-backend/local-backend-results.xml` and `local-backend/local-backend-test-summary.json` using `actions/upload-artifact@v7`. If the test step never runs or the report is missing, the verifier fails closed with a missing-report error and the summary artifact records the failure.
+The step captures pytest's exit status, writes `exit_code` to `$GITHUB_OUTPUT`, and re-exits with the same status so a test failure still fails the job. The new verification step runs with `if: always()` and receives the JUnit path, exit status, and summary path through environment variables. A following `if: always()` step uploads both `local-backend/local-backend-results.xml` and `local-backend/local-backend-test-summary.json` using the repository-pinned `actions/upload-artifact` v7 action (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`). If the test step never runs or the report is missing, the verifier fails closed with a missing-report error and the summary artifact records the failure.
 
 Local collection checks in the fresh OCR environment produced:
 

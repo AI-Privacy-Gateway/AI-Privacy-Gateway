@@ -61,7 +61,7 @@ The new `ocr-integration` job is independent of the four existing Integration jo
 10. Run mandatory native OCR pytest with JUnit output, capturing its exit code while re-exiting with the same status.
 11. Always run the native JUnit verifier, passing `--cancelled` when the pytest step outcome is `cancelled`.
 12. Always record the metadata-only artifact availability manifest.
-13. Always upload `ocr-integration-reports` with `actions/upload-artifact@v7` and `if-no-files-found: ignore`.
+13. Always upload `ocr-integration-reports` with the repository-pinned `actions/upload-artifact` v7 action (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`) and `if-no-files-found: ignore`.
 
 `integration-required` retains `if: always()` and now lists `local-integration`, `cloud-integration`, `local-container`, `cloud-container`, and `ocr-integration` in `needs`. Its script rejects missing, null, malformed, failed, cancelled, or skipped results for any of the five jobs.
 
@@ -290,7 +290,7 @@ Native packages and dependencies are absent from the default `doppel-local-backe
 - **Test inventory maintenance:** adding/renaming/parameterizing native OCR tests requires updating `REQUIRED_NATIVE_OCR_TESTS` (extra passing native tests remain accepted, but skipped/failing extra tests fail closed).
 - **Artifact upload convention:** upload uses `if-no-files-found: ignore` to avoid masking earlier failures; missing expected reports are surfaced by the metadata-only manifest and step summary rather than by artifact upload failure.
 - **No commit/push and no OCR-CI-06 start:** all work remains uncommitted on the working branch; header-only artifact/smoke diagnostics intentionally omit raw OCR text and document content.
-- **Floating action majors:** the job follows repository conventions (`actions/checkout@v7`, `actions/setup-python@v7`, `actions/upload-artifact@v7`); these pins were preserved rather than changed.
+- **Action pinning:** the job follows repository conventions by pinning `actions/checkout`, `actions/setup-python`, and `actions/upload-artifact` v7 to full commit SHAs.
 
 ## 18. Acceptance criteria for OCR-CI-06
 

@@ -6,8 +6,8 @@ This is the single operational reference for the checked-in CI/CD pipeline: what
 
 | Workflow | Triggers | Mandatory jobs | Required aggregate check |
 |---|---|---|---|
-| Fast CI (`.github/workflows/ci.yml`) | PR and push to `development`, `testing`, `main`; merge queue; manual dispatch | `code-quality`, `secret-scanning`, `local-backend`, `cloud-backend`, `extension`, `dashboard`, `website` | `required-checks` |
-| Integration CI (`.github/workflows/integration.yml`) | Push to `development`, `testing`, `main`; PR to `testing`, `main`; merge queue; manual dispatch | `local-integration`, `cloud-integration`, `local-container`, `cloud-container` | `integration-required` |
+| Fast CI (`.github/workflows/ci.yml`) | PR and push to `development`, `testing`, `main`; merge queue; manual dispatch | `code-quality`, `secret-scanning`, `local-backend`, `ocr-multimodal`, `cloud-backend`, `extension`, `dashboard`, `website` | `required-checks` |
+| Integration CI (`.github/workflows/integration.yml`) | Push to `development`, `testing`, `main`; PR to `testing`, `main`; merge queue; manual dispatch | `local-integration`, `cloud-integration`, `local-container`, `cloud-container`, `ocr-integration` | `integration-required` |
 | Testing gate (`.github/workflows/testing-gate.yml`) | PR to `testing`, `main`; manual dispatch | `evals and red-team gate` | None |
 
 A PR to `development` runs Fast CI only. The active `development` merge queue runs Fast CI and Integration CI on queued `merge_group` refs; both required workflows declare `merge_group` so the same mandatory jobs and aggregate gates validate the queued merge. All workflows use read-only permissions, ref-scoped concurrency with cancellation, and bounded job timeouts. Both aggregate gates fail closed: a missing, skipped, cancelled, failed, or malformed upstream result is never a pass. Testing gate is a lightweight placeholder and is not a proposed required check.
@@ -29,12 +29,13 @@ Third-party actions are pinned to full commit SHAs. `.github/dependabot.yml` sen
 
 - `code-quality`: Actionlint 1.7.12, blocking Ruff correctness lint, report-only Ruff format and mypy, CI-tooling `pip-audit`, report-only Bandit 1.9.4 and Hadolint 2.16.1, and regression tests for the report classifiers.
 - `secret-scanning`: checksum-verified Gitleaks 8.30.1 scans all fetched history and merge-parent diffs with `--redact`. The raw report is temporary; only validated, escaped metadata (rule, path, line bounds, commit, fingerprint) is summarized, and raw reports are deleted.
-- `local-backend`: Python 3.12 with CPU-only Torch, root requirements install, `pip-audit`, then `pytest -q --strict-markers -m "not postgres"`. Its `pytest.ini` also collects `../packages/dlp_core`, so there is no separate shared-core job.
+- `local-backend`: Python 3.12 with CPU-only Torch, root requirements plus `local-backend/requirements-ocr.txt`, `pip-audit`, then `pytest -q --strict-markers -m "not postgres and not ocr_native"` with fail-closed JUnit verification of required deterministic OCR tests and report artifacts. Its `pytest.ini` also collects `../packages/dlp_core`, so there is no separate shared-core job.
+- `ocr-multimodal`: Python 3.12 with CPU-only Torch, root requirements plus the OCR extra, native Tesseract with English and Arabic data, pinned face-model fetch/verify, then the local suite with real OCR and visual engines; any OCR/visual-engine skip fails the job.
 - `cloud-backend`: `cloud-backend/requirements.txt` install, `pip-audit`, then `pytest -q --strict-markers -m "not postgres"`.
 - `extension`: Node 24, `npm ci`, `npm audit`, `npm test`, `npm run lint`.
 - `dashboard`: Node 24, `npm ci`, `npm audit`, `npm run typecheck`, `npm run build`.
 - `website`: Node 24, `npm ci`, `npm audit`, `npm run typecheck`, `npm run lint`, `npm run build`.
-- `required-checks`: runs the aggregate-gate regression test and fails unless all seven upstream jobs above succeeded.
+- `required-checks`: runs the aggregate-gate regression test and fails unless all eight upstream jobs above succeeded.
 
 ### Integration CI
 
@@ -42,7 +43,8 @@ Third-party actions are pinned to full commit SHAs. `.github/dependabot.yml` sen
 - `cloud-integration`: PostgreSQL 16 service; tests selected by `postgres or integration or contract` with JUnit output; requires exactly one successful, unskipped `test_postgres_end_to_end` testcase; applies fresh and repeated `alembic upgrade head`; checks dynamic Alembic heads, current revision, and PostgreSQL schema against SQLAlchemy metadata; starts the cloud API and checks `/health` (`status=ok`, `service=cloud-control-plane`).
 - `local-container`: builds `local-backend/Dockerfile` from the repository root, loads but never pushes it, inspects the image, runs Trivy 0.77.0 against that exact image, then checks `/health` in a disposable container.
 - `cloud-container`: builds `cloud-backend/Dockerfile` the same way, scans it, starts a disposable PostgreSQL 16 container and the cloud image on an isolated Docker network, verifies migrations and schema revision, then checks `/health`.
-- `integration-required`: fails unless all four upstream jobs above succeeded.
+- `ocr-integration`: Ubuntu 24.04 with Python 3.12, root requirements plus the OCR extra, Tesseract 5.3.4 with English and Arabic data and the DejaVu test font, runtime preflight, English/Arabic smoke checks, mandatory native OCR pytest selection with fail-closed JUnit verification, OCR dependency audit/classification, and diagnostic artifact upload.
+- `integration-required`: fails unless all five upstream jobs above succeeded.
 
 Cloud container and network names use only `GITHUB_RUN_ID` to stay under Docker's 63-character DNS label limit. Cleanup uses traps. Local images intentionally use CPU-only Torch; cloud packaging uses cloud requirements without the model runtime. These jobs do not prove production GPU support or migration safety against existing customer data.
 
@@ -52,7 +54,7 @@ Runs on PRs to `testing`/`main` and manual dispatch. It installs Python dependen
 
 ### Test markers
 
-`integration`, `postgres`, `contract`, `security`, `regression`, `model`, and `eval` are registered with strict markers in `local-backend/pytest.ini`, `cloud-backend/pytest.ini`, and `packages/dlp_core/pytest.ini`. Fast selects `not postgres`; Integration selects `postgres or integration or contract`; Testing gate selects `model or eval`. `integration` is reserved for tests needing real infrastructure (currently only the PostgreSQL end-to-end test). Contract tests marked `contract` run in both Fast and Integration selection sets.
+`integration`, `postgres`, `contract`, `security`, `regression`, `model`, `eval`, and `ocr_native` are registered with strict markers in `local-backend/pytest.ini`, `cloud-backend/pytest.ini`, and `packages/dlp_core/pytest.ini`. Fast selects `not postgres and not ocr_native`; Integration selects `postgres or integration or contract`; the native OCR job selects `ocr_native and not postgres`; Testing gate selects `model or eval`. `integration` is reserved for tests needing real infrastructure (currently only the PostgreSQL end-to-end test). Contract tests marked `contract` run in both Fast and Integration selection sets.
 
 ## Security and quality policy
 
@@ -108,14 +110,14 @@ Install the Fast CI local-backend environment from the repository root:
 
 ```sh
 python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -r local-backend/requirements-ocr.txt
 ```
 
 Fast selections:
 
 ```sh
 (cd local-backend && DLP_VAULT_PERSIST=false DLP_FILE_STRICT=false \
-  python -m pytest -q --strict-markers -m "not postgres")
+  python -m pytest -q --strict-markers -m "not postgres and not ocr_native")
 
 (cd cloud-backend && python -m pip install -r requirements.txt && \
   python -m pytest -q --strict-markers -m "not postgres")
@@ -219,7 +221,7 @@ Remaining GitHub-side rollout (repository owner):
 
 ## Current status and limits
 
-- Hosted workflow-status validation: Fast CI passed all eight jobs, including `required-checks`, on `2f148d8` (run `50934858622`, 2026-12-22). Earlier, Fast CI #16, Integration CI #4, and Testing gate #4 passed at source `e6d7a2f`; Fast CI #18 passed the website job and `required-checks` on `1f4d359`; Integration CI last passed on `1166d0d` (2026-12-16). Raw hosted logs returned HTTP 403, so exact counts, scanner summaries, cache hits, and printed image IDs were not independently verified. Later branch changes (merge-queue triggers, self-hosted website fonts, branch-protection/current-status corrections and CI-script hardening) are locally validated only until a fresh hosted run is recorded.
+- Hosted workflow-status validation: Fast CI passed all eight jobs, including `required-checks`, on `2f148d8` (run `50934858622`, 2026-12-22). Earlier, Fast CI #16, Integration CI #4, and Testing gate #4 passed at source `e6d7a2f`; Fast CI #18 passed the website job and `required-checks` on `1f4d359`; Integration CI last passed on `1166d0d` (2026-12-16). Raw hosted logs returned HTTP 403, so exact counts, scanner summaries, cache hits, and printed image IDs were not independently verified. Later branch changes (merge-queue triggers, self-hosted website fonts, branch-protection/current-status corrections, CI-script hardening, and the F3 OCR `ocr-multimodal`/`ocr-integration` jobs) are locally validated only until a fresh hosted run is recorded.
 - The website production build failed in Fast CI #15/#17 and on `63ee9de` (run `50940092815`) and passed in #16/#18, `77781ef`, and `2f148d8` without website source changes. The site now self-hosts its fonts with `next/font/local` in `website/src/app/fonts/`, removing the build-time Google Fonts network dependency; hosted revalidation is pending.
 - Repository ruleset `development` is active with the rules in [Branch protection](#branch-protection), but no required status checks rule is configured yet, so aggregate gates are not enforced by GitHub. No repository ruleset covers `testing` or `main`, and inherited organization rulesets are unverified.
 - Testing gate remains a placeholder, not comprehensive Deep Testing or a completed red-team gate.
