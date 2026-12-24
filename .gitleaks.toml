@@ -1,0 +1,118 @@
+title = "Doppel secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Official Hadolint and Trivy release checksums are public integrity metadata in this immutable documentation commit."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["b6984aa66b7ec8cbefe74e88c1890d961c04704c"]
+paths = ['''^docs/ci/07b-container-security-scanning\.md$''']
+
+[[allowlists]]
+description = "FastAPI package description is a generic-api-key rule false positive in this immutable requirements commit."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["692c088c1ebba0a152a1c2457702f3874b18dad3"]
+paths = ['''^cloud-backend/requirements\.txt$''']
+
+[[allowlists]]
+description = "FastAPI package description is a generic-api-key rule false positive in this immutable merge commit."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["54a96c63bac463ba146e0b47501bc2bd931ab678"]
+paths = ['''^cloud-backend/requirements\.txt$''']
+
+[[allowlists]]
+description = "The Chrome extension manifest public key is published identifier material, not a credential."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^extension/manifest\.json$''']
+
+[[allowlists]]
+description = "Generated synthetic API-key examples in the historical evaluation prompt corpus."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^eval/eval_set_v1_prompts\.csv$''']
+
+[[allowlists]]
+description = "Generated synthetic credential examples in the historical evaluation set."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^eval/eval_set_v1\.json$''']
+
+[[allowlists]]
+description = "Synthetic JWTs in the historical evaluation set exercise token detection."
+targetRules = ["jwt"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^eval/eval_set_v1\.json$''']
+
+[[allowlists]]
+description = "Synthetic JWT example in the historical evaluation prompt corpus."
+targetRules = ["jwt"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^eval/eval_set_v1_prompts\.csv$''']
+
+[[allowlists]]
+description = "Synthetic API-key examples in the documented generated GLiNER training corpus."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^eval/detection_ft/data/train_v5\.jsonl$''']
+
+[[allowlists]]
+description = "Synthetic API-key examples in the documented GLiNER semantic evaluation corpus."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^eval/detection_ft/data/semantic_test_v2\.jsonl$''']
+
+[[allowlists]]
+description = "PEM-shaped synthetic test input in the historical model evaluation notebook quick test."
+targetRules = ["private-key"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^eval/Detection Model Experiments/V2/merged-pipeline-evaluation-v2\.ipynb$''']
+
+[[allowlists]]
+description = "PEM-shaped synthetic test input in the historical model evaluation notebook quick self-test."
+targetRules = ["private-key"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^eval/Detection Model Experiments/V3/merged-pipeline-evaluation-v3\.ipynb$''']
+
+[[allowlists]]
+description = "Synthetic API-key values used by the detector routing-storage audit test."
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^local-backend/dlp_core/test_routing_storage\.py$''']
+
+[[allowlists]]
+description = "PEM-shaped synthetic inputs used by the file-handling validation test."
+targetRules = ["private-key"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^local-backend/tests/test_file_handling\.py$''']
+
+[[allowlists]]
+description = "Provider-token examples in the detector's explicit API-key signature tests."
+targetRules = ["generic-api-key", "gcp-api-key", "github-pat", "private-key", "stripe-access-token"]
+condition = "AND"
+commits = ["55331a72503d4d6359e4e7682e4a8c3ac1cb17c1"]
+paths = ['''^local-backend/dlp_core/tier1/test_tier1\.py$''']
+
+[[allowlists]]
+description = "Synthetic JWT examples in the cloud policy-simulation default eval set and its deterministic generator; bounded to exact rules and files so future real tokens are not suppressed."
+targetRules = ["jwt", "generic-api-key"]
+condition = "AND"
+paths = [
+  '''^cloud-backend/app/eval_sets/default\.jsonl$''',
+  '''^cloud-backend/scripts/make_default_cases\.py$''',
+]

@@ -215,3 +215,6 @@ def test_pinned_extension_id_matches_the_manifest_key():
     der = base64.b64decode(manifest["key"])
     derived = "".join(chr(ord("a") + int(c, 16)) for c in hashlib.sha256(der).hexdigest()[:32])
     assert derived == origin_check.PINNED_EXTENSION_ID
+
+
+pytestmark = pytest.mark.security

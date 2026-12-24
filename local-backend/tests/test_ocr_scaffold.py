@@ -71,12 +71,9 @@ def test_adapter_delegates_to_the_engine():
     assert adapter.extract("x").text == "jane doe"
 
 
-def test_image_handler_is_registered_but_fails_closed(monkeypatch):
+def test_image_handler_is_registered_and_refuses_when_the_flag_is_off(monkeypatch):
     assert HANDLERS["image"] is ImageHandler
     monkeypatch.setattr(ocr, "OCR_ENABLED", False)
-    with pytest.raises(OcrUnavailable):
-        ImageHandler().extract("x.png")
-    monkeypatch.setattr(ocr, "OCR_ENABLED", True)
     with pytest.raises(OcrUnavailable):
         ImageHandler().extract("x.png")
 
@@ -103,10 +100,16 @@ def test_flag_off_warn_mode_still_passes_through_with_a_warning(tmp_path, monkey
     assert result["replacements_made"] == 0
 
 
-def test_flag_on_uses_the_handler_and_fails_closed(tmp_path, monkeypatch):
+def test_flag_on_without_an_ocr_engine_fails_closed(tmp_path, monkeypatch):
+    pytest.importorskip("cv2")
+
+    def unavailable():
+        raise OcrUnavailable("tesseract_not_installed")
+
     monkeypatch.setattr(ocr, "OCR_ENABLED", True)
+    monkeypatch.setattr(ocr, "get_engine", unavailable)
     monkeypatch.setattr(engine, "IMAGE_POLICY", "default")
     result = MultimodalPipeline().process(str(_write_png(tmp_path)))
     assert result["success"] is False
-    assert result["error"] == "parse_failed:OcrUnavailable"
+    assert result["blockers"] == ["ocr_unavailable"]
     assert result["output_path"] is None

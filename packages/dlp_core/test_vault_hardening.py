@@ -14,6 +14,9 @@ from dlp_core import keystore
 from dlp_core.vault import KeystoreSecret
 
 
+pytestmark = pytest.mark.security
+
+
 @pytest.fixture
 def fake_keyring(monkeypatch, tmp_path):
     store: dict = {}

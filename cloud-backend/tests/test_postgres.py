@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 URL = os.environ.get("TEST_POSTGRES_URL")
-pytestmark = pytest.mark.skipif(not URL, reason="TEST_POSTGRES_URL not set")
+pytestmark = [pytest.mark.integration, pytest.mark.postgres, pytest.mark.skipif(not URL, reason="TEST_POSTGRES_URL not set")]
 
 
 def test_postgres_end_to_end(monkeypatch):

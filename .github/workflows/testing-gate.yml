@@ -11,14 +11,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: testing-gate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   evals:
     name: evals and red-team gate
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
           cache: pip
@@ -29,7 +33,7 @@ jobs:
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
       - name: Cache pinned models
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: local-backend/models
           key: models-${{ hashFiles('scripts/fetch_model.py') }}
@@ -44,7 +48,14 @@ jobs:
         working-directory: local-backend
         env:
           DLP_VAULT_PERSIST: "false"
-        run: pytest -q -m "model or eval" || [ $? -eq 5 ]   # exit 5 = nothing collected
+        run: |
+          status=0
+          python -m pytest -q --strict-markers -m "model or eval" || status=$?
+          if [[ "$status" -eq 5 ]]; then
+            echo "No model/eval-marked tests are registered yet; skipping."
+          elif [[ "$status" -ne 0 ]]; then
+            exit "$status"
+          fi
       - name: Red-team leak-rate gate
         run: |
           if [ -f packages/dlp_core/eval/redteam.py ]; then
@@ -52,7 +63,7 @@ jobs:
           else
             echo "Red-team harness not merged yet; skipping."
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: eval-reports

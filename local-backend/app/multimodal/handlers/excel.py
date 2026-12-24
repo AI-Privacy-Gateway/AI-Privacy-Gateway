@@ -1,10 +1,16 @@
 """Excel (.xlsx) via openpyxl: every string cell, formula text, comment, hyperlink, sheet
 header/footer and workbook property; hidden sheets included.
 
-Known limit (stated, not hidden): openpyxl drops charts, images, pivot tables and external
-links when it saves. That removes their cached data too, so it never leaks, but the output is
-a cleaned copy and `charts_images_pivots_dropped` is reported. Editing the OOXML directly
-would preserve them and is the next improvement for this handler.
+Known limit (stated, not hidden): openpyxl drops charts, pivot tables and external links when it
+saves. That removes their cached data too, so it never leaks, but the output is a cleaned copy
+and `charts_images_pivots_dropped` is reported. Editing the OOXML directly would preserve them
+and is the next improvement for this handler.
+
+Pictures depend on the environment: openpyxl drops them only when Pillow is NOT installed. With
+Pillow (part of the OCR extra) it loads and re-writes them, so they reach the output: before F3
+they went out uninspected under the `images_not_inspected` warning (DLP_IMAGE_POLICY decides).
+With DLP_OCR_ENABLED on, every picture openpyxl loads goes through the F3 raster path (OCR,
+faces, signatures, codes) and is redacted before the workbook is saved.
 Sheet NAMES can't be changed without breaking formulas: sensitive data in a name blocks the file.
 """
 from __future__ import annotations
@@ -14,6 +20,7 @@ import zipfile
 from openpyxl import load_workbook
 from openpyxl.comments import Comment
 
+from app.multimodal.ocr import ocr_enabled
 from app.multimodal.ooxml import package_blockers
 from dlp_core.segments import Segment, SegmentMaskResult
 
@@ -64,10 +71,58 @@ def _headers(ws) -> dict[int, str]:
     return {c.column: c.value.strip()[:80] for c in first if c.value.strip()} | {-1: hdr_row}
 
 
+def _pictures(wb) -> list[tuple[str, bytes]]:
+    """(pid, bytes) for every picture openpyxl loaded, in a stable order (sheet, index)."""
+    items = []
+    for si, ws in enumerate(wb.worksheets):
+        for ii, img in enumerate(getattr(ws, "_images", []) or []):
+            try:
+                items.append((f"xl/{si}/{ii}", img._data()))
+            except Exception:  # noqa: BLE001
+                items.append((f"xl/{si}/{ii}", b""))
+    return items
+
+
 class ExcelHandler:
     file_type = "excel"
 
+    def __init__(self) -> None:
+        self._inspected: set[str] = set()      # pictures this file's masking pass inspected (F3)
+
     def extract(self, path: str) -> Extraction:
+        ext = self._extract_text(path)
+        if ext.uninspected and ocr_enabled():
+            from app.multimodal.ooxml_images import scan_pictures
+            wb = load_workbook(path, keep_links=False)
+            try:
+                items = _pictures(wb)
+            finally:
+                wb.close()
+            if items:                    # nothing loaded (no Pillow): pictures are dropped on save
+                media = scan_pictures(items, verify=False)
+                self._inspected = set(media.raster)
+                ext.segments.extend(media.segments)
+                ext.warnings = [w for w in ext.warnings if w != "images_not_inspected"] + media.warnings
+                ext.uninspected = not media.all_inspected
+                ext.state = {"media": media}
+        return ext
+
+    def extract_for_verify(self, path: str) -> Extraction:
+        ext = self._extract_text(path)
+        if self._inspected and ocr_enabled():
+            from app.multimodal.ooxml_images import scan_pictures
+            wb = load_workbook(path, keep_links=False)
+            try:
+                items = _pictures(wb)
+            finally:
+                wb.close()
+            media = scan_pictures(items, verify=True, only=self._inspected)
+            ext.segments.extend(media.segments)
+            ext.blockers = sorted(set(ext.blockers) | set(media.blockers))
+            ext.state = {"ocr_scanned_pages": sorted(self._inspected), "ocr_verification": media.verification}
+        return ext
+
+    def _extract_text(self, path: str) -> Extraction:
         blockers, warnings, media = _package(path)
         more_b, more_w = package_blockers(path, "excel")
         blockers = sorted(set(blockers) | set(more_b))
@@ -134,6 +189,26 @@ class ExcelHandler:
                     k = ("hf", si, name, part)  # type: ignore[assignment]
                     if k in edited:
                         setattr(getattr(hf, part), "text", result.masked[k])
+        media = (extraction.state or {}).get("media") if isinstance(extraction.state, dict) else None
+        if media is not None and media.raster:
+            from io import BytesIO
+
+            from app.multimodal.ocr.raster import raster_boxes
+            from app.multimodal.ocr.redact import UnmappableEdit
+            from app.multimodal.raster_image import paint_image
+            for si, ws in enumerate(wb.worksheets):
+                for ii, img in enumerate(getattr(ws, "_images", []) or []):
+                    pid = f"xl/{si}/{ii}"
+                    page = media.raster.get(pid)
+                    if page is None:
+                        continue
+                    try:
+                        boxes = raster_boxes(page, result, pid)
+                    except UnmappableEdit:
+                        post.append("ocr_edit_unmappable")
+                        continue
+                    if boxes:
+                        img.ref = BytesIO(paint_image(img._data(), page, boxes))
         for attr in _PROPS:
             try:
                 setattr(wb.properties, attr, None)

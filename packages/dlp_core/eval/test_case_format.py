@@ -19,6 +19,7 @@ TEXT = "mail jane@example.com from Paris"
 SPAN = {"label": "email", "start": 5, "end": 21}
 
 
+@pytest.mark.contract
 def test_parse_case_normalises_label_and_keeps_offsets():
     case = parse_case({"id": "case-1", "text": TEXT, "expected_spans": [SPAN],
                        "tags": ["tier1", "email"]})
@@ -27,6 +28,7 @@ def test_parse_case_normalises_label_and_keeps_offsets():
     assert case.tags == ("tier1", "email")
 
 
+@pytest.mark.contract
 def test_blank_lines_are_ignored_and_round_trip(tmp_path):
     path = tmp_path / "cases.jsonl"
     path.write_text(
@@ -45,6 +47,7 @@ def test_blank_lines_are_ignored_and_round_trip(tmp_path):
     ]
 
 
+@pytest.mark.contract
 def test_duplicate_ids_are_rejected(tmp_path):
     path = tmp_path / "dup.jsonl"
     path.write_text(
@@ -56,6 +59,7 @@ def test_duplicate_ids_are_rejected(tmp_path):
         load_jsonl(path)
 
 
+@pytest.mark.contract
 def test_invalid_json_names_the_line_but_never_the_text(tmp_path):
     path = tmp_path / "bad.jsonl"
     path.write_text('{"id": "a", "text": "SECRET-PII"', encoding="utf-8")
@@ -65,6 +69,7 @@ def test_invalid_json_names_the_line_but_never_the_text(tmp_path):
     assert "SECRET-PII" not in str(excinfo.value)
 
 
+@pytest.mark.contract
 def test_span_past_the_text_is_rejected_without_echoing_text():
     with pytest.raises(CaseFormatError) as excinfo:
         parse_case({"id": "a", "text": "SECRET-PII",
@@ -73,6 +78,7 @@ def test_span_past_the_text_is_rejected_without_echoing_text():
     assert "SECRET-PII" not in str(excinfo.value)
 
 
+@pytest.mark.contract
 @pytest.mark.parametrize("span", [
     {"label": "EMAIL", "start": -1, "end": 2},
     {"label": "EMAIL", "start": 2, "end": 2},
@@ -89,6 +95,7 @@ def test_invalid_spans_are_rejected(span):
         parse_case({"id": "a", "text": "abcdef", "expected_spans": [span]})
 
 
+@pytest.mark.contract
 @pytest.mark.parametrize("raw", [
     [],
     {"id": "a"},
@@ -104,6 +111,7 @@ def test_invalid_cases_are_rejected(raw):
         parse_case(raw)
 
 
+@pytest.mark.contract
 def test_empty_case_is_valid():
     case = EvalCase("empty", "")
     assert case.expected_spans == () and case.tags == ()
