@@ -17,21 +17,12 @@ from ocr_runtime_preflight import (
 )
 
 
-class FakeWrapper:
-    __version__ = "0.3.13"
-
-    def get_tesseract_version(self):
-        return "5.3.4"
-
-    def get_languages(self, config=""):
-        return ["ara", "eng", "osd"]
-
-
 class FakeEngine:
     name = "tesseract"
     available = True
     langs = "eng+ara"
     version = "5.3.4"
+    cmd = "/usr/bin/tesseract"
 
     def recognize(self, image):
         return []
@@ -77,7 +68,6 @@ class RuntimePreflightTests(unittest.TestCase):
             "executable_lookup": lambda name: "/usr/bin/tesseract",
             "command_runner": GoodCommandRunner(tessdata_dir),
             "font_loader": lambda name: str(font_path),
-            "wrapper_loader": lambda: FakeWrapper(),
             "engine_factory": lambda: FakeEngine(),
             "engine_ocr_checker": lambda engine, font_name: {
                 "word_count": 2,
@@ -135,11 +125,12 @@ class RuntimePreflightTests(unittest.TestCase):
                 hashlib.sha256(b"arabic-traineddata").hexdigest(),
             )
             self.assertEqual(summary["font"]["path"], str(font_path))
-            self.assertEqual(summary["wrapper"]["version"], "0.3.13")
             self.assertEqual(summary["engine"]["langs"], "eng+ara")
+            self.assertEqual(summary["engine"]["command"], "/usr/bin/tesseract")
             self.assertTrue(summary["ocr_execution"]["succeeded"])
             self.assertIn("Pillow", summary["python"]["packages"])
-            self.assertIn("pytesseract", summary["python"]["packages"])
+            self.assertIn("opencv-python-headless", summary["python"]["packages"])
+            self.assertNotIn("pytesseract", summary["python"]["packages"])
             stored = json.loads(summary_path.read_text(encoding="utf-8"))
             self.assertEqual(stored["verification_result"], "success")
             self.assertIsNone(stored["error"])
@@ -221,31 +212,35 @@ class RuntimePreflightTests(unittest.TestCase):
             self.assertIn("required OCR font", summary["error"])
             self.assertFalse(summary["checks"]["required_font"])
 
-    def test_wrapper_import_failure(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            directory = Path(temp)
-
-            def missing_wrapper():
-                raise RuntimePreflightError("pytesseract wrapper is unavailable: No module named pytesseract")
-
-            fakes, _, _ = self.make_fakes(directory, wrapper_loader=missing_wrapper)
-            code, summary = run_preflight("5.3.4", **fakes)
-            self.assertEqual(code, 1)
-            self.assertIn("pytesseract wrapper is unavailable", summary["error"])
-            self.assertFalse(summary["checks"]["pytesseract_communication"])
-
-    def test_wrapper_communication_failure(self) -> None:
-        class BrokenWrapper(FakeWrapper):
-            def get_tesseract_version(self):
-                raise RuntimeError("cannot start tesseract")
+    def test_engine_missing_direct_command(self) -> None:
+        class CommandlessEngine(FakeEngine):
+            cmd = None
 
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
-            fakes, _, _ = self.make_fakes(directory, wrapper_loader=lambda: BrokenWrapper())
+            fakes, _, _ = self.make_fakes(directory, engine_factory=lambda: CommandlessEngine())
             code, summary = run_preflight("5.3.4", **fakes)
             self.assertEqual(code, 1)
-            self.assertIn("pytesseract could not communicate with Tesseract", summary["error"])
-            self.assertFalse(summary["wrapper"]["communication_ok"])
+            self.assertIn("has no direct Tesseract executable command", summary["error"])
+            self.assertFalse(summary["checks"]["engine_initialization"])
+
+    def test_engine_version_mismatch(self) -> None:
+        class MismatchedVersionEngine(FakeEngine):
+            version = "5.5.0"
+
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            fakes, _, _ = self.make_fakes(
+                directory, engine_factory=lambda: MismatchedVersionEngine()
+            )
+            code, summary = run_preflight("5.3.4", **fakes)
+            self.assertEqual(code, 1)
+            self.assertIn(
+                "production Tesseract engine reported version 5.5.0; expected 5.3.4",
+                summary["error"],
+            )
+            self.assertEqual(summary["engine"]["version"], "5.5.0")
+            self.assertFalse(summary["checks"]["engine_initialization"])
 
     def test_engine_initialization_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

@@ -581,6 +581,7 @@ def test_tesseract_output_must_parse():
     assert parse_tsv("level\tleft\ttop\twidth\theight\tconf\ttext\n5\t1\t2\t3\t4\t-1\t\n") == []
 
 
+@pytest.mark.ocr_native
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract not installed")
 def test_real_tesseract_writes_nothing_to_the_temp_dir(monkeypatch, tmp_path):
     # Point every temp location at an empty directory we can watch: nothing may be left in it,
@@ -602,6 +603,7 @@ def test_real_tesseract_writes_nothing_to_the_temp_dir(monkeypatch, tmp_path):
     assert set(os.listdir(watch)) == before
 
 
+@pytest.mark.ocr_native
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract not installed")
 def test_real_tesseract_timeout_raises(monkeypatch):
     engine = TesseractEngine(langs="eng")

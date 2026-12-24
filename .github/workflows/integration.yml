@@ -505,7 +505,7 @@ jobs:
           python - <<'PY'
           import importlib
 
-          modules = ("PIL", "numpy", "pymupdf", "pytest", "pytesseract")
+          modules = ("PIL", "numpy", "pymupdf", "pytest", "cv2")
           missing = []
           for name in modules:
               try:
@@ -559,6 +559,11 @@ jobs:
         env:
           OCR_SMOKE_SUMMARY: ocr-smoke-summary.json
         run: python .github/scripts/ocr_runtime_smoke.py --summary "$OCR_SMOKE_SUMMARY"
+      - name: Fetch and verify the pinned face model
+        run: |
+          set -euo pipefail
+          python scripts/fetch_model.py --name face-yunet
+          python scripts/fetch_model.py --verify
       - name: Run mandatory native OCR tests
         id: ocr-native-tests
         working-directory: local-backend

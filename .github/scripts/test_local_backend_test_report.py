@@ -82,16 +82,22 @@ class LocalBackendTestReportTests(unittest.TestCase):
             path = self.write_cases(Path(temp), cases)
             summary = verify_report(path, 0)
             self.assertEqual(summary["verification_result"], "success")
-            self.assertEqual(summary["ocr_deterministic_expected"], 41)
-            self.assertEqual(summary["ocr_deterministic_collected"], 41)
-            self.assertEqual(summary["ocr_deterministic_executed"], 41)
-            self.assertEqual(summary["ocr_deterministic_passed"], 41)
+            self.assertEqual(summary["ocr_deterministic_expected"], 166)
+            self.assertEqual(summary["ocr_deterministic_collected"], 166)
+            self.assertEqual(summary["ocr_deterministic_executed"], 166)
+            self.assertEqual(summary["ocr_deterministic_passed"], 166)
             self.assertEqual(summary["ocr_deterministic_failed"], 0)
             self.assertEqual(summary["ocr_deterministic_skipped"], 0)
-            self.assertEqual(summary["ocr_native_excluded"], 1)
+            self.assertEqual(summary["ocr_native_excluded"], 5)
             self.assertEqual(
                 summary["ocr_native_excluded_tests"],
-                ["tests.test_ocr_pdf::test_real_tesseract_masks_a_rendered_scan"],
+                [
+                    "tests.test_multimodal::test_real_tesseract_and_yunet_mask_a_rendered_card",
+                    "tests.test_ocr_failclosed::test_real_tesseract_timeout_raises",
+                    "tests.test_ocr_failclosed::test_real_tesseract_writes_nothing_to_the_temp_dir",
+                    "tests.test_ocr_pdf::test_real_tesseract_arabic_scan_end_to_end",
+                    "tests.test_ocr_pdf::test_real_tesseract_masks_a_rendered_scan",
+                ],
             )
 
     def test_missing_junit_report(self) -> None:
@@ -188,7 +194,7 @@ class LocalBackendTestReportTests(unittest.TestCase):
             cases = required_cases()
             path = self.write_cases(Path(temp), cases)
             summary = verify_report(path, 0)
-            self.assertEqual(summary["ocr_native_excluded"], 1)
+            self.assertEqual(summary["ocr_native_excluded"], 5)
             self.assertIn(f"{native_module}::{native_name}", summary["ocr_native_excluded_tests"])
 
         with tempfile.TemporaryDirectory() as temp:
@@ -208,7 +214,7 @@ class LocalBackendTestReportTests(unittest.TestCase):
             cases = required_cases()
             path = self.write_cases(Path(temp), cases)
             summary = verify_report(path, 0)
-            self.assertEqual(summary["ocr_deterministic_collected"], 41)
+            self.assertEqual(summary["ocr_deterministic_collected"], 166)
 
         with tempfile.TemporaryDirectory() as temp:
             cases = [

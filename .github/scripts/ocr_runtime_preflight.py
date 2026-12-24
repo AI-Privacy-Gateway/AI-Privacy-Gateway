@@ -3,9 +3,10 @@
 The OCR Integration CI job provisions Tesseract, English/Arabic language data and
 the required DejaVu test font through Ubuntu apt packages. Package installation
 success alone is not trusted: this utility verifies the executable, approved
-version policy, language data and hashes, font availability, pytesseract wrapper
-communication, production engine construction and a synthetic eng+ara OCR call
-before native integration tests are allowed to run.
+version policy, language data and hashes, font availability, direct production
+Tesseract engine construction (the engine sends pages over stdin/stdout without
+pytesseract or temporary page files) and a synthetic eng+ara OCR call before
+native integration tests are allowed to run.
 
 Diagnostics contain runtime metadata only. Raw OCR output and document content
 are never written to the summary.
@@ -31,7 +32,7 @@ PACKAGES = ROOT / "packages"
 
 APPROVED_TESSERACT_VERSION = "5.3.4"
 APPROVED_TESSERACT_VERSIONS = ("5.3.4", "5.5.0")
-PYTHON_PACKAGE_NAMES = ("Pillow", "numpy", "PyMuPDF", "pytest", "pytesseract")
+PYTHON_PACKAGE_NAMES = ("Pillow", "numpy", "PyMuPDF", "pytest", "opencv-python-headless")
 REQUIRED_FONT = "DejaVuSans.ttf"
 REQUIRED_LANGUAGES = ("eng", "ara")
 LANGUAGE_NAMES = {"eng": "English", "ara": "Arabic"}
@@ -52,7 +53,6 @@ CHECK_NAMES = (
     "tesseract_version_policy",
     "english_language_data",
     "arabic_language_data",
-    "pytesseract_communication",
     "required_font",
     "engine_initialization",
     "ocr_execution_both_languages",
@@ -196,14 +196,6 @@ def load_required_font(font_name: str = REQUIRED_FONT, size: int = 40) -> str:
     return str(Path(path).resolve())
 
 
-def import_pytesseract():
-    try:
-        import pytesseract
-    except Exception as exc:  # noqa: BLE001 - optional runtime dependency
-        raise RuntimePreflightError(f"pytesseract wrapper is unavailable: {exc}") from exc
-    return pytesseract
-
-
 def default_engine_factory():
     for path in (LOCAL_BACKEND, PACKAGES):
         if str(path) not in sys.path:
@@ -292,18 +284,12 @@ def _base_summary(expected_version: str, font_name: str, package_source: str) ->
             "version": platform.python_version(),
             "packages": {},
         },
-        "wrapper": {
-            "module": "pytesseract",
-            "version": None,
-            "tesseract_version": None,
-            "languages": [],
-            "communication_ok": False,
-        },
         "engine": {
             "factory": "create_engine('tesseract')",
             "name": None,
             "version": None,
             "langs": None,
+            "command": None,
             "available": False,
             "initialization_ok": False,
         },
@@ -340,9 +326,8 @@ def append_step_summary(summary: dict[str, Any]) -> None:
         f"- Leptonica version: `{summary['tesseract']['leptonica_version']}`",
         f"- Languages: {', '.join(languages.get('available', [])) or 'none'}",
         f"- Required font: `{summary['font']['path']}`",
-        f"- Pytesseract wrapper version: `{summary['wrapper']['version']}`",
         f"- Production engine: `{summary['engine']['name']}` "
-        f"(langs=`{summary['engine']['langs']}`)",
+        f"(langs=`{summary['engine']['langs']}`, command=`{summary['engine']['command']}`)",
     ]
     if summary.get("error"):
         lines.append(f"- Error: `{summary['error']}`")
@@ -360,7 +345,6 @@ def run_preflight(
     executable_lookup: Callable[[str], str | None] | None = None,
     command_runner: Callable[..., Any] | None = None,
     font_loader: Callable[[str], str] | None = None,
-    wrapper_loader: Callable[[], Any] | None = None,
     engine_factory: Callable[[], Any] | None = None,
     engine_ocr_checker: Callable[[Any, str], dict[str, Any]] | None = None,
     platform_collector: Callable[[], dict[str, Any]] | None = None,
@@ -372,8 +356,6 @@ def run_preflight(
         command_runner = run_command
     if font_loader is None:
         font_loader = load_required_font
-    if wrapper_loader is None:
-        wrapper_loader = import_pytesseract
     if engine_factory is None:
         engine_factory = default_engine_factory
     if engine_ocr_checker is None:
@@ -482,39 +464,6 @@ def run_preflight(
         checks["required_font"] = True
 
         try:
-            wrapper = wrapper_loader()
-        except RuntimePreflightError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - fail closed on wrapper import errors
-            raise RuntimePreflightError(f"pytesseract wrapper is unavailable: {exc}") from exc
-        wrapper_version = getattr(wrapper, "__version__", None)
-        summary["wrapper"]["version"] = str(wrapper_version) if wrapper_version is not None else None
-        try:
-            reported_version = str(wrapper.get_tesseract_version())
-        except Exception as exc:  # noqa: BLE001 - wrapper communication failure
-            raise RuntimePreflightError("pytesseract could not communicate with Tesseract") from exc
-        summary["wrapper"]["tesseract_version"] = reported_version
-        if reported_version != expected_version:
-            raise RuntimePreflightError(
-                f"pytesseract reported Tesseract version {reported_version}; expected {expected_version}"
-            )
-        try:
-            wrapper_languages = sorted(str(language) for language in wrapper.get_languages(config=""))
-        except Exception as exc:  # noqa: BLE001 - wrapper language query failure
-            raise RuntimePreflightError("pytesseract could not list Tesseract languages") from exc
-        summary["wrapper"]["languages"] = wrapper_languages
-        missing_wrapper_languages = [
-            language for language in REQUIRED_LANGUAGES if language not in wrapper_languages
-        ]
-        if missing_wrapper_languages:
-            raise RuntimePreflightError(
-                "pytesseract did not report required language data: "
-                + ", ".join(missing_wrapper_languages)
-            )
-        summary["wrapper"]["communication_ok"] = True
-        checks["pytesseract_communication"] = True
-
-        try:
             engine = engine_factory()
         except RuntimePreflightError:
             raise
@@ -527,18 +476,29 @@ def run_preflight(
         engine_name = getattr(engine, "name", None)
         engine_version = getattr(engine, "version", None)
         engine_langs = getattr(engine, "langs", None)
+        engine_cmd = getattr(engine, "cmd", None)
         engine_available = bool(getattr(engine, "available", False))
         summary["engine"].update(
             {
                 "name": engine_name,
                 "version": str(engine_version) if engine_version is not None else None,
                 "langs": engine_langs,
+                "command": str(engine_cmd) if engine_cmd is not None else None,
                 "available": engine_available,
             }
         )
         if engine_name != "tesseract" or not engine_available or engine_langs != "eng+ara":
             raise RuntimePreflightError(
                 "production Tesseract engine did not initialize with tesseract and eng+ara"
+            )
+        if not engine_cmd:
+            raise RuntimePreflightError(
+                "production Tesseract engine has no direct Tesseract executable command"
+            )
+        if str(engine_version) != expected_version:
+            raise RuntimePreflightError(
+                f"production Tesseract engine reported version {engine_version}; "
+                f"expected {expected_version}"
             )
         summary["engine"]["initialization_ok"] = True
         checks["engine_initialization"] = True

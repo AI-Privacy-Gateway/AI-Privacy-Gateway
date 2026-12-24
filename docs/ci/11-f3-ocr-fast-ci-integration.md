@@ -1,5 +1,16 @@
 # 11 — F3 OCR Fast CI Integration
 
+> **Historical record (2026-12-20, OCR-CI-04).** Sections below document the original pre-feature Fast CI change (41 deterministic cases, 1 native test, `pytesseract`, seven Fast CI jobs). The F3 feature commits and follow-up CI alignment superseded those counts, packages, and job list; see the amendment below and `docs/ci/README.md` for current behavior.
+
+## Amendment — F3 image/visual PII alignment (2026-12-24)
+
+- **Fast CI jobs:** eight mandatory jobs now feed `required-checks`: the existing seven plus `ocr-multimodal` (Tesseract eng+ara, OCR extra, pinned YuNet fetch/verify; runs the local suite with real engines and fails on OCR/visual skips).
+- **Dependencies and imports:** `local-backend` installs `local-backend/requirements-ocr.txt` (`Pillow`, `numpy`, `opencv-python-headless`; no `pytesseract`), verifies imports `PIL`, `numpy`, `pymupdf`, `pytest`, and `cv2`, and keeps `-m "not postgres and not ocr_native"`.
+- **Native marker coverage:** `ocr_native` now marks all 5 real-engine tests: `tests.test_ocr_pdf::test_real_tesseract_masks_a_rendered_scan`, `tests.test_ocr_pdf::test_real_tesseract_arabic_scan_end_to_end`, `tests.test_ocr_failclosed::test_real_tesseract_writes_nothing_to_the_temp_dir`, `tests.test_ocr_failclosed::test_real_tesseract_timeout_raises`, and `tests.test_multimodal::test_real_tesseract_and_yunet_mask_a_rendered_card`.
+- **Deterministic verifier inventory:** `.github/scripts/local_backend_test_report.py` requires 166 deterministic OCR/visual testcases across `tests.test_ocr_scaffold` (10), `tests.test_ocr_pdf` (31), `tests.test_ocr_failclosed` (43), `tests.test_multimodal` (45), `tests.test_ooxml_and_images` (23), and `tests.test_visual_types` (14). Parameterized `test_digit_guard` remains 7 cases; `test_text_encoding_and_line_endings_preserved` is 3; `test_uninspectable_parts_block_by_default_and_warn_when_configured` is 3; `test_invalid_visual_regions_are_rejected` is 6; `test_invalid_ocr_words_are_rejected` is 5. `NATIVE_OCR_TESTS` lists all 5 excluded native tests, and the two stale scaffold names now match `test_image_handler_is_registered_and_refuses_when_the_flag_is_off` and `test_flag_on_without_an_ocr_engine_fails_closed`.
+- **Direct engine / face model:** the production `TesseractEngine` calls Tesseract over stdin/stdout with no `pytesseract` dependency; `ocr-multimodal` fetches and sha256-verifies the pinned `face-yunet` model from `scripts/models.json` before tests. `local-backend` still does not install native Tesseract or models and excludes all `ocr_native` tests.
+- **Validation status:** updated fixtures pass locally (`test_local_backend_test_report.py`: 17 tests; `test_ocr_native_test_report.py`: 16; `test_ocr_runtime_preflight.py`: 13; `test_ocr_runtime_smoke.py`: 8; combined runtime fixtures: 21). The host workspace has no native Tesseract, Pillow, or OpenCV, so real-engine tests were not executed locally and no fresh hosted run is claimed. Historical timing/count sections below were not re-measured.
+
 - **Date:** 2026-12-20
 - **Scope:** OCR-CI-04 only: deterministic OCR Python dependency installation, cache coverage, native-test exclusion, fail-closed execution verification, synthetic verifier fixtures, local validation, performance review, and documentation.
 - **Integration branch:** `ci/f3-ocr-integration`

@@ -133,7 +133,7 @@ class RuntimeSmokeTests(unittest.TestCase):
             self.assertFalse(summary["checks"]["production_engine_invoked"])
             self.assertEqual(json.loads(summary_path.read_text(encoding="utf-8"))["verification_result"], "failure")
 
-    def test_wrapper_invocation_failure(self) -> None:
+    def test_engine_invocation_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             summary_path = Path(temp) / "summary.json"
             inputs = self.valid_inputs()
@@ -144,7 +144,7 @@ class RuntimeSmokeTests(unittest.TestCase):
             inputs["engine_factory"] = engine_factory
             code, summary = run_smoke(summary_path=str(summary_path), **inputs)
             self.assertEqual(code, 1)
-            self.assertIn("OCR invocation through the Python wrapper failed", summary["error"])
+            self.assertIn("OCR invocation through the production Tesseract engine failed", summary["error"])
             self.assertFalse(summary["checks"]["production_engine_invoked"])
             self.assertEqual(json.loads(summary_path.read_text(encoding="utf-8"))["verification_result"], "failure")
 

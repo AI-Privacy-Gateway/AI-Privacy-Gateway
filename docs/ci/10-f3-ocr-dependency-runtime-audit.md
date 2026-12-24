@@ -1,5 +1,15 @@
 # 10 — F3 OCR Dependency and Runtime Audit
 
+> **Historical snapshot (2026-12-20, OCR-CI-03).** This audit predates the F3 feature commits `f0fb45c` and `45e8a3f`. Statements below about `pytesseract`, "no direct OpenCV dependency", the 41 deterministic tests, and the single native test describe the pre-feature environment. The amendment below records the superseding post-feature dependency/runtime state; historical validation evidence below remains as recorded.
+
+## Amendment — post-feature dependency and runtime state (2026-12-24)
+
+- **OCR Python extra:** `local-backend/requirements-ocr.txt` now declares `Pillow>=10.1`, `numpy>=1.26`, and `opencv-python-headless>=4.10`; `pytesseract` is removed. `opencv-python-headless` supplies `cv2` for YuNet face detection, QR/barcode decoding, and raster image decode/encode.
+- **Direct Tesseract engine:** `TesseractEngine` calls the Tesseract binary directly over stdin/stdout (PNG page in, TSV words out) with private temp-directory cleanup, per-page/document timeouts, and no wrapper package. There is no `pytesseract` package or wrapper communication check.
+- **Pinned face model:** YuNet is pinned in `scripts/models.json` as `face-yunet` (revision `48b10fa505aeb51fbd127fc60a5c660040e823b7`, sha256 `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`, 232,589 bytes). It is not a pip package; CI downloads it with `scripts/fetch_model.py --name face-yunet` and verifies the hash with `--verify`.
+- **CI import/preflight updates:** workflows verify imports `PIL`, `numpy`, `pymupdf`, `pytest`, and `cv2`. `ocr_runtime_preflight.py` now performs 7 checks (executable, version policy, English/Arabic data, font, engine initialization, eng+ara execution) and validates the production engine's direct `cmd`, version, and `eng+ara` languages; its package summary records `opencv-python-headless` and no `pytesseract`.
+- **Test inventory:** deterministic verifier coverage is now 166 testcases across `tests.test_ocr_scaffold` (10), `tests.test_ocr_pdf` (31), `tests.test_ocr_failclosed` (43), `tests.test_multimodal` (45), `tests.test_ooxml_and_images` (23), and `tests.test_visual_types` (14). Five real-engine tests are marked `ocr_native` and excluded from Fast CI (`tests.test_ocr_pdf` 2, `tests.test_ocr_failclosed` 2, `tests.test_multimodal` 1). The historical 114-package/audit numbers below were not re-measured during this alignment.
+
 - **Date:** 2026-12-20
 - **Scope:** OCR-CI-03 only: Python 3.12 runtime alignment, dependency and environment separation audit, native Tesseract verification, security audit, baseline test execution, and preparation for OCR-CI-04 through OCR-CI-06.
 - **Integration branch:** `ci/f3-ocr-integration`

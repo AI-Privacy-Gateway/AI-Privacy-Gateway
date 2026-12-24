@@ -26,14 +26,22 @@ from junit_report_utils import (
 
 LABEL = "native OCR"
 
-# Mandatory native OCR tests by JUnit classname and base test name.
+# Mandatory native OCR/visual tests by JUnit classname and base test name.
 # Parameterized tests map to the expected number of generated testcases.
-# Add new native OCR regression tests here when the OCR feature owner delivers
+# Add new native OCR/visual regression tests here when the OCR feature owner delivers
 # them; extra passing native tests are also accepted, but every skip and every
 # failure/error in the native selection remains fail-closed.
 REQUIRED_NATIVE_OCR_TESTS: dict[str, dict[str, int]] = {
     "tests.test_ocr_pdf": {
         "test_real_tesseract_masks_a_rendered_scan": 1,
+        "test_real_tesseract_arabic_scan_end_to_end": 1,
+    },
+    "tests.test_ocr_failclosed": {
+        "test_real_tesseract_writes_nothing_to_the_temp_dir": 1,
+        "test_real_tesseract_timeout_raises": 1,
+    },
+    "tests.test_multimodal": {
+        "test_real_tesseract_and_yunet_mask_a_rendered_card": 1,
     },
 }
 

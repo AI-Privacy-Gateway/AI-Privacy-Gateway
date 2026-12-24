@@ -1,5 +1,15 @@
 # 09 - F3 OCR Integration Baseline
 
+> **Historical baseline (2026-12-16).** The sections below record the initial ancestry audit of integration merge `9ee6b4c`. On 2026-12-24 this branch was aligned to the latest `ci/cd-optimization` baseline (`fb04cf6`, via `bbcbbd2`) and the F3 feature commits `f0fb45c` and `45e8a3f` were applied on top. Statements below about `pytesseract` and a single real-engine test describe the historical baseline; current state is summarized in this amendment and `docs/ci/README.md`.
+
+## Amendment — F3 feature integration (2026-12-24)
+
+- **Direct engine, no wrapper:** `TesseractEngine` invokes the Tesseract binary directly over stdin/stdout (PNG in, TSV out) using the private temp-dir runner; the unredacted page is never written to disk. `pytesseract` is removed from dependencies and CI preflight.
+- **Dependencies:** `local-backend/requirements-ocr.txt` declares `Pillow>=10.1`, `numpy>=1.26`, and `opencv-python-headless>=4.10` (no `pytesseract`).
+- **Feature scope retained:** the standalone image handler (`PNG`/`JPEG`/`WebP`), OOXML picture redaction, shared raster OCR/visual PII handling for scanned PDFs, images, Word/Excel pictures, YuNet face detection, OpenCV QR/barcode decoding, cue-anchored signature detection, page/document timeouts, ink coverage, and post-redaction verification.
+- **Pinned face model:** `scripts/models.json` pins `face-yunet` at revision `48b10fa505aeb51fbd127fc60a5c660040e823b7` (file `face_detection_yunet_2023mar.onnx`, sha256 `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`, 232,589 bytes, destination `local-backend/models/face-yunet`, env `DLP_FACE_MODEL`). Workflows fetch/verify it with `python scripts/fetch_model.py --name face-yunet` and `--verify`.
+- **CI alignment:** Fast CI's `local-backend` verifies 166 deterministic OCR/visual testcases across six modules and excludes 5 tests marked `ocr_native` (2 in `tests/test_ocr_pdf.py`, 2 in `tests/test_ocr_failclosed.py`, 1 in `tests/test_multimodal.py`). The `ocr-multimodal` job and Integration CI's `ocr-integration` job provision/verify the pinned YuNet model and run the real-engine tests; `ocr-runtime` preflight validates the direct engine command/version/languages. See reports 11 and 12 amendments and `docs/ci/README.md`.
+
 - **Date:** 2026-12-16
 - **Scope:** OCR-CI-01 and OCR-CI-02 only; branch ancestry, merge audit, CI preservation, and local validation.
 - **Integration branch:** `ci/f3-ocr-integration`

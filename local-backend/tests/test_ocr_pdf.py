@@ -435,6 +435,7 @@ def _tesseract_has(*langs):
     return all(lang in out for lang in langs)
 
 
+@pytest.mark.ocr_native
 @pytest.mark.skipif(not _tesseract_has("eng", "ara"), reason="tesseract with eng+ara not installed")
 def test_real_tesseract_arabic_scan_end_to_end(tmp_path, monkeypatch):
     """Arabic scanned PDF through the whole chain with the real engine:

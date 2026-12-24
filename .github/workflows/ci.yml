@@ -51,7 +51,7 @@ jobs:
           python - <<'PY'
           import importlib
 
-          modules = ("PIL", "numpy", "pymupdf", "pytest", "pytesseract")
+          modules = ("PIL", "numpy", "pymupdf", "pytest", "cv2")
           missing = []
           for name in modules:
               try:

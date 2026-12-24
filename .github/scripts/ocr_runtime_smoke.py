@@ -2,9 +2,10 @@
 
 These checks render deterministic, synthetic, non-sensitive text with the required
 DejaVu test font and recognize it through the production Tesseract engine. They
-verify that the Python wrapper, font rendering and both language models function
-against the selected native runtime. They do not establish end-to-end Arabic PII
-detection or redaction behavior; that remains the OCR feature owner's tests.
+verify that direct Tesseract execution, font rendering and both language models
+function against the selected native runtime. They do not establish end-to-end
+Arabic PII detection or redaction behavior; that remains the OCR feature owner's
+tests.
 
 Diagnostics contain counts and statuses only, never raw OCR output or document
 content.
@@ -290,9 +291,10 @@ def run_smoke(
 
             try:
                 words = list(engine.recognize(image))
-            except Exception as exc:  # noqa: BLE001 - wrapper/runtime invocation failure
+            except Exception as exc:  # noqa: BLE001 - direct runtime invocation failure
                 raise RuntimeSmokeError(
-                    f"{label} OCR invocation through the Python wrapper failed: {type(exc).__name__}"
+                    f"{label} OCR invocation through the production Tesseract engine failed: "
+                    f"{type(exc).__name__}"
                 ) from exc
             checks["production_engine_invoked"] = True
 

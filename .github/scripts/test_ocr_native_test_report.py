@@ -77,14 +77,20 @@ class NativeOcrTestReportTests(unittest.TestCase):
             path = self.write_cases(Path(temp), required_cases())
             summary = verify_report(path, 0)
             self.assertEqual(summary["verification_result"], "success")
-            self.assertEqual(summary["ocr_native_expected"], 1)
-            self.assertEqual(summary["ocr_native_mandatory_collected"], 1)
-            self.assertEqual(summary["ocr_native_mandatory_passed"], 1)
+            self.assertEqual(summary["ocr_native_expected"], 5)
+            self.assertEqual(summary["ocr_native_mandatory_collected"], 5)
+            self.assertEqual(summary["ocr_native_mandatory_passed"], 5)
             self.assertEqual(summary["ocr_native_mandatory_failed"], 0)
             self.assertEqual(summary["ocr_native_mandatory_skipped"], 0)
             self.assertEqual(
                 summary["ocr_native_required_tests"],
-                ["tests.test_ocr_pdf::test_real_tesseract_masks_a_rendered_scan"],
+                [
+                    "tests.test_multimodal::test_real_tesseract_and_yunet_mask_a_rendered_card",
+                    "tests.test_ocr_failclosed::test_real_tesseract_timeout_raises",
+                    "tests.test_ocr_failclosed::test_real_tesseract_writes_nothing_to_the_temp_dir",
+                    "tests.test_ocr_pdf::test_real_tesseract_arabic_scan_end_to_end",
+                    "tests.test_ocr_pdf::test_real_tesseract_masks_a_rendered_scan",
+                ],
             )
 
     def test_extra_passing_native_regression_test_is_accepted(self) -> None:
@@ -95,8 +101,8 @@ class NativeOcrTestReportTests(unittest.TestCase):
             path = self.write_cases(Path(temp), cases)
             summary = verify_report(path, 0)
             self.assertEqual(summary["verification_result"], "success")
-            self.assertEqual(summary["total_passed"], 2)
-            self.assertEqual(summary["ocr_native_collected"], 2)
+            self.assertEqual(summary["total_passed"], 6)
+            self.assertEqual(summary["ocr_native_collected"], 6)
 
     def test_missing_junit_report(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -121,7 +127,11 @@ class NativeOcrTestReportTests(unittest.TestCase):
 
     def test_missing_mandatory_native_test(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            cases = [("tests.test_ocr_pdf", "test_future_native_ocr_regression", None)]
+            cases = [
+                case
+                for case in required_cases()
+                if case[:2] != ("tests.test_ocr_pdf", "test_real_tesseract_arabic_scan_end_to_end")
+            ]
             path = self.write_cases(Path(temp), cases)
             with self.assertRaisesRegex(ResultVerificationError, "omitted required native OCR test"):
                 verify_report(path, 0)
@@ -168,7 +178,9 @@ class NativeOcrTestReportTests(unittest.TestCase):
             cases = [
                 (
                     module,
-                    "test_real_tesseract_masks_a_rendered_scan[extra]",
+                    "test_real_tesseract_masks_a_rendered_scan[extra]"
+                    if name == "test_real_tesseract_masks_a_rendered_scan"
+                    else name,
                     outcome,
                 )
                 for module, name, outcome in required_cases()

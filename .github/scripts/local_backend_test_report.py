@@ -1,8 +1,8 @@
-"""Fail-closed verification of deterministic OCR execution in local backend JUnit XML.
+"""Fail-closed verification of deterministic OCR and visual tests in local backend JUnit XML.
 
 Fast CI installs the Python OCR extra and excludes tests marked ``ocr_native``.
-This verifier checks the required deterministic OCR inventory against the actual
-JUnit report so missing dependencies, skipped tests, collection errors or an
+This verifier checks the required deterministic OCR/visual inventory against the
+actual JUnit report so missing dependencies, skipped tests, collection errors or an
 unexpected native-engine test cannot silently reduce Fast CI coverage.
 """
 
@@ -27,7 +27,7 @@ from junit_report_utils import (
 
 LABEL = "local backend"
 
-# Required deterministic OCR tests by JUnit classname and base test name.
+# Required deterministic OCR/visual tests by JUnit classname and base test name.
 # Parameterized tests map to the expected number of generated testcases.
 REQUIRED_DETERMINISTIC_OCR_TESTS: dict[str, dict[str, int]] = {
     "tests.test_ocr_scaffold": {
@@ -36,11 +36,11 @@ REQUIRED_DETERMINISTIC_OCR_TESTS: dict[str, dict[str, int]] = {
         "test_adapter_joins_words_and_rewrites_offsets": 1,
         "test_adapter_maps_char_offsets_to_pixel_boxes": 1,
         "test_adapter_delegates_to_the_engine": 1,
-        "test_image_handler_is_registered_but_fails_closed": 1,
+        "test_image_handler_is_registered_and_refuses_when_the_flag_is_off": 1,
         "test_file_type_detector_still_identifies_png": 1,
         "test_flag_off_keeps_the_exact_image_rejection": 1,
         "test_flag_off_warn_mode_still_passes_through_with_a_warning": 1,
-        "test_flag_on_uses_the_handler_and_fails_closed": 1,
+        "test_flag_on_without_an_ocr_engine_fails_closed": 1,
     },
     "tests.test_ocr_pdf": {
         "test_line_breaks_between_ocr_lines_and_spaces_inside": 1,
@@ -69,11 +69,141 @@ REQUIRED_DETERMINISTIC_OCR_TESTS: dict[str, dict[str, int]] = {
         "test_text_pages_next_to_a_scan_keep_character_level_masking": 1,
         "test_page_changed_between_scan_and_write_fails_closed": 1,
     },
+    "tests.test_ocr_failclosed": {
+        "test_verify_blocker_timeout_during_verification_fails_closed": 1,
+        "test_verify_blocker_engine_unavailable_during_verification_fails_closed": 1,
+        "test_verify_blocker_engine_error_during_verification_fails_closed": 1,
+        "test_verify_blocker_checked_before_residual_scan": 1,
+        "test_verify_without_blockers_still_passes": 1,
+        "test_verify_page_with_text_but_no_words_is_unverified": 1,
+        "test_verify_fully_redacted_page_is_blank_and_passes": 1,
+        "test_blank_scanned_page_passes_as_blank": 1,
+        "test_page_with_ink_but_no_words_is_still_rejected_when_masking": 1,
+        "test_verify_ocr_segments_without_page_status_fail_closed": 1,
+        "test_verify_scanned_page_missing_from_report_fails_closed": 1,
+        "test_strict_mode_masking_passes_with_full_coverage": 1,
+        "test_strict_mode_degraded_detection_during_verification_blocks": 1,
+        "test_non_strict_degraded_verification_is_reported_not_hidden": 1,
+        "test_critical_detector_failure_during_verification_blocks": 1,
+        "test_ink_coverage_finds_text_like_region_with_no_word": 1,
+        "test_ink_coverage_ignores_rules_dust_and_counts_graphics_separately": 1,
+        "test_ink_coverage_blank_and_redaction_fill_are_not_ink": 1,
+        "test_region_labelling_matches_a_flood_fill": 1,
+        "test_partly_recognised_page_with_a_large_miss_is_rejected": 1,
+        "test_partly_recognised_page_with_a_small_miss_is_redacted": 1,
+        "test_verify_text_region_no_view_reads_blocks": 1,
+        "test_region_reread_recovers_text_the_page_pass_dropped_when_masking": 1,
+        "test_region_reread_recovers_text_no_verification_view_read": 1,
+        "test_region_reread_text_goes_through_the_detectors": 1,
+        "test_verify_region_read_by_any_view_counts_as_verified": 1,
+        "test_page_timeout_is_passed_to_the_engine_and_blocks": 1,
+        "test_in_process_engine_overrunning_its_page_timeout_blocks": 1,
+        "test_document_budget_stops_a_long_document": 1,
+        "test_document_budget_is_shared_by_masking_and_verification": 1,
+        "test_nested_budget_never_extends_the_outer_one": 1,
+        "test_tesseract_temp_dir_is_private_and_removed_on_success": 1,
+        "test_tesseract_temp_dir_removed_on_engine_error": 1,
+        "test_tesseract_timeout_kills_the_process_and_removes_the_temp_dir": 1,
+        "test_tesseract_page_timeout_comes_from_config": 1,
+        "test_tesseract_temp_dir_removed_when_the_call_is_interrupted": 1,
+        "test_tesseract_timeout_in_the_pipeline_releases_nothing": 1,
+        "test_tesseract_output_must_parse": 1,
+        "test_experimental_engine_is_refused_by_default": 1,
+        "test_experimental_engine_needs_an_explicit_opt_in": 1,
+        "test_unvalidated_engine_configured_for_the_pipeline_blocks": 1,
+        "test_strict_mode_refuses_an_opted_in_experimental_engine": 1,
+        "test_non_strict_mode_warns_about_an_experimental_engine": 1,
+    },
+    "tests.test_multimodal": {
+        "test_text_short_values_and_substrings_untouched": 1,
+        "test_text_encoding_and_line_endings_preserved": 3,
+        "test_clean_text_unchanged": 1,
+        "test_word_masks_across_runs_keeps_formatting_and_untouched_text": 1,
+        "test_word_hyperlink_target_and_text_masked": 1,
+        "test_word_tracked_deletion_and_comments_block": 1,
+        "test_word_image_only_blocks_but_image_plus_text_warns": 1,
+        "test_corrupt_docx_fails_closed": 1,
+        "test_excel_masks_strings_formulas_comments_hidden_sheets_keeps_numbers": 1,
+        "test_excel_sheet_name_with_sensitive_data_blocks": 1,
+        "test_pdf_masks_only_detected_characters_and_removes_original_text": 1,
+        "test_pdf_scanned_and_empty_block": 1,
+        "test_pdf_link_target_with_sensitive_data_is_removed": 1,
+        "test_strict_mode_blocks_degraded_coverage": 1,
+        "test_critical_detector_failure_blocks_and_leaves_no_output": 1,
+        "test_unknown_and_missing_inputs": 1,
+        "test_same_person_same_fake_across_files_in_one_conversation": 1,
+        "test_image_card_and_email_are_painted_and_the_output_is_verified": 1,
+        "test_image_with_a_blind_verifier_is_not_released": 1,
+        "test_low_confidence_image_is_rejected_not_masked": 1,
+        "test_no_ocr_engine_blocks_the_image": 1,
+        "test_missing_visual_detectors_block_a_standalone_image": 1,
+        "test_faces_are_painted_over": 1,
+        "test_a_face_still_visible_in_the_output_blocks_the_file": 1,
+        "test_qr_payload_with_pii_is_masked_and_the_code_painted": 1,
+        "test_qr_without_pii_is_left_readable": 1,
+        "test_undecodable_codes_are_always_painted": 1,
+        "test_unmappable_span_blocks_the_write": 1,
+        "test_image_changed_between_scan_and_write_fails_closed": 1,
+        "test_jpeg_output_drops_exif": 1,
+        "test_webp_is_detected_by_content_and_round_trips": 1,
+        "test_oversized_image_is_refused_from_the_header": 1,
+        "test_other_raster_formats_fail_closed": 1,
+        "test_block_policy_still_refuses_images_with_ocr_on": 1,
+        "test_scanned_pdf_pages_now_get_visual_detection": 1,
+        "test_scanned_pdf_without_visual_detectors_keeps_the_warning": 1,
+        "test_signature_next_to_a_cue_is_found_and_a_bare_rule_is_not": 1,
+        "test_arabic_signature_cue_is_recognised": 1,
+        "test_f3_metrics_are_recorded_without_content": 1,
+        "test_a_lone_qr_code_on_a_large_page_is_found": 1,
+        "test_an_image_that_is_only_a_harmless_qr_code_passes": 1,
+        "test_a_photo_with_no_text_passes_with_only_the_face_painted": 1,
+        "test_text_the_engine_cannot_read_at_all_still_blocks_an_image": 1,
+    },
+    "tests.test_ooxml_and_images": {
+        "test_metadata_is_scrubbed_from_docx": 1,
+        "test_tracked_change_author_names_are_removed": 1,
+        "test_reviewer_list_part_is_dropped_with_its_relationship": 1,
+        "test_uninspectable_parts_block_by_default_and_warn_when_configured": 3,
+        "test_warn_mode_still_blocks_hard_evidence_inside_the_unscanned_part": 1,
+        "test_custom_xml_with_text_blocks": 1,
+        "test_alt_text_and_picture_names_are_masked": 1,
+        "test_xlsx_metadata_is_scrubbed": 1,
+        "test_standalone_image_default_blocks_and_warn_passes_it_through_unchanged": 1,
+        "test_images_inside_documents_follow_the_policy": 1,
+        "test_image_policy_comes_from_the_cloud_tenant_config": 1,
+        "test_parts_policy_env_defaults_to_block": 1,
+        "test_docx_picture_is_ocred_masked_and_verified": 1,
+        "test_docx_picture_with_a_blind_verifier_is_not_released": 1,
+        "test_docx_picture_without_findings_is_left_byte_identical": 1,
+        "test_block_policy_still_blocks_documents_with_pictures": 1,
+        "test_docx_picture_that_cannot_be_inspected_follows_the_policy": 1,
+        "test_docx_pictures_fall_back_to_the_policy_without_an_ocr_engine": 1,
+        "test_docx_pictures_fall_back_to_the_policy_without_visual_detectors": 1,
+        "test_xlsx_pictures_are_ocred_and_redacted_when_openpyxl_keeps_them": 1,
+        "test_xlsx_pictures_without_ocr_keep_the_pre_f3_policy": 1,
+    },
+    "tests.test_visual_types": {
+        "test_visual_region_normalises_label_and_bbox": 1,
+        "test_ocr_word_keeps_text_and_offsets": 1,
+        "test_invalid_visual_regions_are_rejected": 6,
+        "test_invalid_ocr_words_are_rejected": 5,
+        "test_types_are_frozen": 1,
+    },
 }
 
-# Native Tesseract tests must be excluded by the Fast CI marker expression.
+# Native Tesseract/YuNet tests must be excluded by the Fast CI marker expression.
 NATIVE_OCR_TESTS: dict[str, tuple[str, ...]] = {
-    "tests.test_ocr_pdf": ("test_real_tesseract_masks_a_rendered_scan",),
+    "tests.test_ocr_pdf": (
+        "test_real_tesseract_masks_a_rendered_scan",
+        "test_real_tesseract_arabic_scan_end_to_end",
+    ),
+    "tests.test_ocr_failclosed": (
+        "test_real_tesseract_writes_nothing_to_the_temp_dir",
+        "test_real_tesseract_timeout_raises",
+    ),
+    "tests.test_multimodal": (
+        "test_real_tesseract_and_yunet_mask_a_rendered_card",
+    ),
 }
 
 

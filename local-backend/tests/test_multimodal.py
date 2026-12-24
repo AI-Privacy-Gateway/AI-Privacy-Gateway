@@ -592,6 +592,7 @@ def _real_engines_available():
     return shutil.which("tesseract") is not None and YuNetFaceDetector().available
 
 
+@pytest.mark.ocr_native
 @needs_ocr_extra
 @pytest.mark.skipif(not _real_engines_available(), reason="needs tesseract and the pinned YuNet model")
 def test_real_tesseract_and_yunet_mask_a_rendered_card(tmp_path, monkeypatch):

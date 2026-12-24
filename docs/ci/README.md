@@ -16,12 +16,14 @@ Third-party actions are pinned to full commit SHAs. `.github/dependabot.yml` sen
 
 ## F3 OCR CI records
 
+Records 09–12 are dated audit reports from before the F3 image/visual PII feature commits. Each report starts with a 2026-12-24 amendment summarizing the superseding direct-engine, OpenCV/headless, pinned YuNet, and verifier-inventory changes; use this guide and the amendments for current operational behavior.
+
 | Record | Scope |
 |---|---|
-| [09-f3-ocr-integration-baseline.md](09-f3-ocr-integration-baseline.md) | F3 OCR integration ancestry, CI preservation, baseline checks, and gaps |
-| [10-f3-ocr-dependency-runtime-audit.md](10-f3-ocr-dependency-runtime-audit.md) | F3 OCR Python 3.12 environment, dependency inventory, native Tesseract verification, security audit, and test baseline |
-| [11-f3-ocr-fast-ci-integration.md](11-f3-ocr-fast-ci-integration.md) | F3 OCR Fast CI deterministic dependency install, native marker exclusion, fail-closed JUnit verification, fixtures, and local validation |
-| [12-f3-ocr-native-integration-ci.md](12-f3-ocr-native-integration-ci.md) | F3 OCR Integration CI native Tesseract provisioning, runtime preflight, English/Arabic smoke checks, mandatory native test verification, dependency audit, artifacts, and local validation |
+| [09-f3-ocr-integration-baseline.md](09-f3-ocr-integration-baseline.md) | Initial F3 OCR integration ancestry, CI preservation, baseline checks, and gaps (historical 2026-12-16 baseline) |
+| [10-f3-ocr-dependency-runtime-audit.md](10-f3-ocr-dependency-runtime-audit.md) | OCR-CI-03 Python 3.12 environment, dependency inventory, native Tesseract verification, security audit, and test baseline (historical pre-feature snapshot) |
+| [11-f3-ocr-fast-ci-integration.md](11-f3-ocr-fast-ci-integration.md) | OCR-CI-04 Fast CI deterministic dependency install, native marker exclusion, fail-closed JUnit verification, fixtures, and local validation (historical; amended for 166-test deterministic/visual contract) |
+| [12-f3-ocr-native-integration-ci.md](12-f3-ocr-native-integration-ci.md) | OCR-CI-05 Integration CI native Tesseract provisioning, runtime preflight, English/Arabic smoke checks, mandatory native test verification, dependency audit, artifacts, and local validation (historical; amended for 5-test native contract and face-model provisioning) |
 
 ## What runs where
 
@@ -29,8 +31,8 @@ Third-party actions are pinned to full commit SHAs. `.github/dependabot.yml` sen
 
 - `code-quality`: Actionlint 1.7.12, blocking Ruff correctness lint, report-only Ruff format and mypy, CI-tooling `pip-audit`, report-only Bandit 1.9.4 and Hadolint 2.16.1, and regression tests for the report classifiers.
 - `secret-scanning`: checksum-verified Gitleaks 8.30.1 scans all fetched history and merge-parent diffs with `--redact`. The raw report is temporary; only validated, escaped metadata (rule, path, line bounds, commit, fingerprint) is summarized, and raw reports are deleted.
-- `local-backend`: Python 3.12 with CPU-only Torch, root requirements plus `local-backend/requirements-ocr.txt`, `pip-audit`, then `pytest -q --strict-markers -m "not postgres and not ocr_native"` with fail-closed JUnit verification of required deterministic OCR tests and report artifacts. Its `pytest.ini` also collects `../packages/dlp_core`, so there is no separate shared-core job.
-- `ocr-multimodal`: Python 3.12 with CPU-only Torch, root requirements plus the OCR extra, native Tesseract with English and Arabic data, pinned face-model fetch/verify, then the local suite with real OCR and visual engines; any OCR/visual-engine skip fails the job.
+- `local-backend`: Python 3.12 with CPU-only Torch, root requirements plus `local-backend/requirements-ocr.txt` (`Pillow`, `numpy`, `opencv-python-headless`; no `pytesseract`), `pip-audit`, then `pytest -q --strict-markers -m "not postgres and not ocr_native"` with fail-closed JUnit verification of the 166 required deterministic OCR/visual testcases across `tests.test_ocr_scaffold` (10), `tests.test_ocr_pdf` (31), `tests.test_ocr_failclosed` (43), `tests.test_multimodal` (45), `tests.test_ooxml_and_images` (23), and `tests.test_visual_types` (14), while excluding the 5 `ocr_native` tests. Its import check verifies `PIL`, `numpy`, `pymupdf`, `pytest`, and `cv2`. Its `pytest.ini` also collects `../packages/dlp_core`, so there is no separate shared-core job.
+- `ocr-multimodal`: Python 3.12 with CPU-only Torch, root requirements plus the OCR extra, native Tesseract with English and Arabic data, pinned `face-yunet` fetch and checksum verification from `scripts/models.json`, then the local suite with real OCR and visual engines; any OCR/visual-engine skip fails the job. The production `TesseractEngine` calls the binary directly over stdin/stdout; there is no `pytesseract` dependency.
 - `cloud-backend`: `cloud-backend/requirements.txt` install, `pip-audit`, then `pytest -q --strict-markers -m "not postgres"`.
 - `extension`: Node 24, `npm ci`, `npm audit`, `npm test`, `npm run lint`.
 - `dashboard`: Node 24, `npm ci`, `npm audit`, `npm run typecheck`, `npm run build`.
@@ -43,7 +45,7 @@ Third-party actions are pinned to full commit SHAs. `.github/dependabot.yml` sen
 - `cloud-integration`: PostgreSQL 16 service; tests selected by `postgres or integration or contract` with JUnit output; requires exactly one successful, unskipped `test_postgres_end_to_end` testcase; applies fresh and repeated `alembic upgrade head`; checks dynamic Alembic heads, current revision, and PostgreSQL schema against SQLAlchemy metadata; starts the cloud API and checks `/health` (`status=ok`, `service=cloud-control-plane`).
 - `local-container`: builds `local-backend/Dockerfile` from the repository root, loads but never pushes it, inspects the image, runs Trivy 0.77.0 against that exact image, then checks `/health` in a disposable container.
 - `cloud-container`: builds `cloud-backend/Dockerfile` the same way, scans it, starts a disposable PostgreSQL 16 container and the cloud image on an isolated Docker network, verifies migrations and schema revision, then checks `/health`.
-- `ocr-integration`: Ubuntu 24.04 with Python 3.12, root requirements plus the OCR extra, Tesseract 5.3.4 with English and Arabic data and the DejaVu test font, runtime preflight, English/Arabic smoke checks, mandatory native OCR pytest selection with fail-closed JUnit verification, OCR dependency audit/classification, and diagnostic artifact upload.
+- `ocr-integration`: Ubuntu 24.04 with Python 3.12, root requirements plus the OCR extra (`Pillow`, `numpy`, `opencv-python-headless`; no `pytesseract`), Tesseract 5.3.4 with English and Arabic data and the DejaVu test font, direct-engine runtime preflight (7 checks including engine command/version/languages), English/Arabic smoke checks, pinned `face-yunet` fetch/verify from `scripts/models.json`, mandatory native OCR/visual pytest selection (5 tests across 3 modules) with fail-closed JUnit verification, OCR dependency audit/classification, and diagnostic artifact upload.
 - `integration-required`: fails unless all five upstream jobs above succeeded.
 
 Cloud container and network names use only `GITHUB_RUN_ID` to stay under Docker's 63-character DNS label limit. Cleanup uses traps. Local images intentionally use CPU-only Torch; cloud packaging uses cloud requirements without the model runtime. These jobs do not prove production GPU support or migration safety against existing customer data.
@@ -54,7 +56,7 @@ Runs on PRs to `testing`/`main` and manual dispatch. It installs Python dependen
 
 ### Test markers
 
-`integration`, `postgres`, `contract`, `security`, `regression`, `model`, `eval`, and `ocr_native` are registered with strict markers in `local-backend/pytest.ini`, `cloud-backend/pytest.ini`, and `packages/dlp_core/pytest.ini`. Fast selects `not postgres and not ocr_native`; Integration selects `postgres or integration or contract`; the native OCR job selects `ocr_native and not postgres`; Testing gate selects `model or eval`. `integration` is reserved for tests needing real infrastructure (currently only the PostgreSQL end-to-end test). Contract tests marked `contract` run in both Fast and Integration selection sets.
+`integration`, `postgres`, `contract`, `security`, `regression`, `model`, `eval`, and `ocr_native` are registered with strict markers in `local-backend/pytest.ini`, `cloud-backend/pytest.ini`, and `packages/dlp_core/pytest.ini`. Fast selects `not postgres and not ocr_native`; Integration selects `postgres or integration or contract`; the native OCR job selects `ocr_native and not postgres`; Testing gate selects `model or eval`. `integration` is reserved for tests needing real infrastructure (currently only the PostgreSQL end-to-end test). Contract tests marked `contract` run in both Fast and Integration selection sets. Five real-engine tests are marked `ocr_native`: `tests.test_ocr_pdf` (2), `tests.test_ocr_failclosed` (2), and `tests.test_multimodal` (1, real Tesseract plus YuNet).
 
 ## Security and quality policy
 
@@ -111,6 +113,9 @@ Install the Fast CI local-backend environment from the repository root:
 ```sh
 python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r requirements.txt -r local-backend/requirements-ocr.txt
+# Required for the real-engine visual tests (`ocr_native`):
+python scripts/fetch_model.py --name face-yunet
+python scripts/fetch_model.py --verify
 ```
 
 Fast selections:
@@ -122,6 +127,8 @@ Fast selections:
 (cd cloud-backend && python -m pip install -r requirements.txt && \
   python -m pytest -q --strict-markers -m "not postgres")
 ```
+
+The Fast local selection is expected to execute the 166 deterministic OCR/visual testcases and deselect all 5 `ocr_native` tests. Native OCR tests also need Tesseract with `eng`/`ara` and `DejaVuSans.ttf`; Integration CI's `ocr-integration` job provisions those and runs the 5 native tests with `-m "ocr_native and not postgres"`.
 
 Integration selections:
 
@@ -221,7 +228,7 @@ Remaining GitHub-side rollout (repository owner):
 
 ## Current status and limits
 
-- Hosted workflow-status validation: Fast CI passed all eight jobs, including `required-checks`, on `2f148d8` (run `50934858622`, 2026-12-22). Earlier, Fast CI #16, Integration CI #4, and Testing gate #4 passed at source `e6d7a2f`; Fast CI #18 passed the website job and `required-checks` on `1f4d359`; Integration CI last passed on `1166d0d` (2026-12-16). Raw hosted logs returned HTTP 403, so exact counts, scanner summaries, cache hits, and printed image IDs were not independently verified. Later branch changes (merge-queue triggers, self-hosted website fonts, branch-protection/current-status corrections, CI-script hardening, and the F3 OCR `ocr-multimodal`/`ocr-integration` jobs) are locally validated only until a fresh hosted run is recorded.
+- Hosted workflow-status validation: Fast CI passed all eight jobs, including `required-checks`, on `2f148d8` (run `50934858622`, 2026-12-22). Earlier, Fast CI #16, Integration CI #4, and Testing gate #4 passed at source `e6d7a2f`; Fast CI #18 passed the website job and `required-checks` on `1f4d359`; Integration CI last passed on `1166d0d` (2026-12-16). Raw hosted logs returned HTTP 403, so exact counts, scanner summaries, cache hits, and printed image IDs were not independently verified. Later branch changes (merge-queue triggers, self-hosted website fonts, branch-protection/current-status corrections, CI-script hardening, and the F3 OCR `ocr-multimodal`/`ocr-integration` jobs) plus the latest F3 image/visual PII alignment (direct stdin/stdout `TesseractEngine`, no `pytesseract`, `opencv-python-headless`, pinned `face-yunet` fetch/verify, 166 deterministic/5 native verifier inventories, and updated fixture suites) are locally validated only until a fresh hosted run is recorded.
 - The website production build failed in Fast CI #15/#17 and on `63ee9de` (run `50940092815`) and passed in #16/#18, `77781ef`, and `2f148d8` without website source changes. The site now self-hosts its fonts with `next/font/local` in `website/src/app/fonts/`, removing the build-time Google Fonts network dependency; hosted revalidation is pending.
 - Repository ruleset `development` is active with the rules in [Branch protection](#branch-protection), but no required status checks rule is configured yet, so aggregate gates are not enforced by GitHub. No repository ruleset covers `testing` or `main`, and inherited organization rulesets are unverified.
 - Testing gate remains a placeholder, not comprehensive Deep Testing or a completed red-team gate.
